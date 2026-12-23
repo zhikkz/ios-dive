@@ -821,7 +821,9 @@ import AVFAudio
         let requested:String?
         if case let .open(name)=command {
             var found:String?
-            for spelling in SpeechCue.spellings(name) where found == nil {
+            // The first lookup may read the list, which can take seconds. The
+            // others then only compare. Without a list there is no time for them.
+            for spelling in SpeechCue.spellings(name) where found == nil && now<origin+1.2 {
                 found=await driver.resolve(spelling)
                 try check(id)
             }

@@ -160,7 +160,7 @@ import XCTest
         app.swipeUp()
         capture(app, "ai-mix-lower")
         button(app, "ai.hands").tap()
-        visible(app, "Tested on an iPhone screen")
+        visible(app, "Tested by Mobile Dive in an iPhone simulator")
         capture(app, "ai-models")
         app.navigationBars["Sees and taps"].buttons.firstMatch.tap()
         button(app, "ai.advanced").tap()

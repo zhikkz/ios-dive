@@ -63,14 +63,15 @@ import Foundation
 @main @MainActor enum CallChecks {
     static func main() async {
         SpeechChoice.aloud = true
+        SpeechCue.warm()
         let start = LinkBox.clock
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
-                                                    stopsOverVoice, ownVoice, answers, changesMind, refuses, drops]
+                                                    stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
         precondition(LinkBox.clock - start < 40)
-        print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, dropped lines, instant steps and languages")
+        print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, bad hearing, answers in one breath, dropped lines, instant steps and languages")
     }
 
     /// 打开微信… opens it while the owner is still talking, and Chinese is pasted before Return.
@@ -320,9 +321,8 @@ import Foundation
             let scene = Scene("stopsOverVoice \(index)")
             await scrolls(scene)
             scene.desk.hear(words[0])
-            await scene.pause(0.1)
+            await scene.until("the voice stops too") { scene.talks == 1 }
             let done = scene.gestures.count
-            scene.check("the voice stops too", scene.talks == 1)
             scene.desk.hear(words[1], final: true)
             await scene.until("the answer") { scene.said == ["Stopped."] }
             await scene.pause(0.6)
@@ -391,9 +391,9 @@ import Foundation
         await scene.until("the question") { ask != nil }
         scene.desk.hear("好的", final: true)
         await scene.until("a hint") { scene.said == ["Tap Allow to go on."] }
-        scene.desk.hear("嗯，可以", final: true)
+        for yes in ["嗯，可以", "允许", "确认付款"] { scene.desk.hear(yes, final: true) }
         await scene.pause(0.3)
-        scene.check("one hint, still open", scene.said.count == 1 && scene.gestures.isEmpty && scene.desk.asked.count == 1)
+        scene.check("two hints, still open", scene.said.count == 2 && scene.gestures.isEmpty && scene.desk.asked.count == 1)
         scene.call.answer(ask!.id, false)
         await scene.until("the answer") { scene.said.last == "没有付款" }
         scene.check("nothing was paid", scene.gestures.isEmpty)
@@ -411,6 +411,86 @@ import Foundation
         scene.check("idle", scene.call.busyAt < LinkBox.clock - 0.3 && scene.said.isEmpty)
         scene.desk.hear("后天呢", final: true)
         await scene.until("the answer") { scene.said == ["Done."] }
+        // An app that was opened for the lost half doesn't count for the next sentence.
+        scene.desk.hear("打开微信给")
+        await scene.until("the app") { scene.gestures == [.open("微信")] }
+        scene.desk.push(#"{"message_type":"session_time_limit_exceeded"}"#)
+        await scene.until("another line") { scene.desk.addresses.count == 3 }
+        await scene.pause(0.2)
+        scene.desk.hear("打开微信", final: true)
+        await scene.until("it is opened") { scene.gestures.count == 2 }
         scene.end()
+    }
+    /// A slip of the recognizer, or 十 for 10, doesn't make the voice an owner.
+    static func badlyHeard() async {
+        let scene = Scene("badlyHeard")
+        await scrolls(scene)
+        scene.desk.hear("正在帮您")
+        scene.desk.hear("正在帮您找附近")
+        scene.desk.hear("正在帮您找附近的餐厅", final: true)
+        await scene.until("the echo is dropped") { scene.call.counters["echo"] == 1 }
+        scene.read("已经找到 3 家餐厅")
+        scene.desk.hear("已经找到三家餐厅", final: true)
+        scene.desk.hear("已经找到三家灿", final: true)
+        let done = scene.gestures.count
+        await scene.until("it goes on") { scene.gestures.count > done + 1 }
+        scene.check("undisturbed", scene.said.isEmpty && scene.talks == 0 && !scene.desk.request(scene.desk.asked.count - 1).contains("帮您"))
+        scene.end()
+    }
+    /// An answer right behind the voice comes in one sentence with it. Only the answer counts.
+    static func oneBreath() async {
+        for (index, own) in ["好的", "不行", "发给爸爸", "小王"].enumerated() {
+            let scene = Scene("oneBreath \(index)")
+            scene.desk.answer = { turn, _ in [.step("reply", turn == 0 ? #"{"text":"已经给妈妈写好了消息，要发出去吗？"}"# : #"{"text":"知道了"}"#)] }
+            await scene.start()
+            scene.desk.hear("给妈妈写条消息", final: true)
+            await scene.until("the question") { scene.said.count == 1 }
+            scene.read("已经给妈妈写好了消息，要发出去吗？")
+            scene.desk.hear("已经给妈妈写好了消息要发出去吗")
+            scene.silence()
+            await scene.pause(0.25)
+            scene.desk.hear("已经给妈妈写好了消息，要发出去吗？" + own + "。", final: true)
+            await scene.until("the answer") { scene.said.last == "知道了" }
+            scene.check("only the answer", scene.desk.request(scene.desk.asked.count - 1) == "The owner says: " + own)
+            scene.end()
+        }
+    }
+    /// The words of the voice stay in a sentence that needs them, and an answer may
+    /// repeat the first half of a question that is over.
+    static func shares() async {
+        for (index, (reply, own)) in [("闹钟定在早上七点。", "定在早上七点半"), ("要发给张三还是李四？", "发给张三")].enumerated() {
+            let scene = Scene("shares \(index)")
+            scene.desk.answer = { turn, _ in [.step("reply", turn == 0 ? "{\"text\":\"\(reply)\"}" : #"{"text":"知道了"}"#)] }
+            await scene.start()
+            scene.desk.hear("帮我办一件事", final: true)
+            await scene.until("the reply") { scene.said.count == 1 }
+            scene.read(reply)
+            if index == 1 { scene.silence(); await scene.pause(0.05) }
+            scene.desk.hear(own)
+            await scene.pause(0.1)
+            scene.desk.hear(own, final: true)
+            await scene.until("the answer") { scene.said.last == "知道了" }
+            scene.check("the whole sentence", scene.desk.request(scene.desk.asked.count - 1) == "The owner says: " + own)
+            scene.end()
+        }
+    }
+    /// A stop word that only silences the voice is no request, whatever it began with.
+    static func hushes() async {
+        for (index, words) in [["停", "停一", "停一下。"], ["不用", "不用", "不用了。"], ["Wait", "Wait a sec", "Wait a second."]].enumerated() {
+            let scene = Scene("hushes \(index)")
+            await scene.start()
+            scene.read("明天白天多云，最高气温 23 度，傍晚可能有小雨。")
+            scene.desk.hear(words[0], finished: index == 1 ? 0.6 : 0)
+            await scene.pause(0.15)
+            scene.desk.hear(words[1], finished: 0.6)
+            await scene.pause(0.45)
+            scene.desk.hear(words[2])
+            // Before the sentence is over.
+            await scene.until("the voice stops") { scene.talks > 0 }
+            scene.desk.hear(words[2], final: true)
+            await scene.pause(0.6)
+            scene.check("quiet and idle", scene.voice?.ended != nil && scene.said.isEmpty && scene.call.busyAt < LinkBox.clock - 0.3)
+            scene.end()
+        }
     }
 }

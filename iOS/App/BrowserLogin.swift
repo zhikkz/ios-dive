@@ -36,7 +36,7 @@ import CryptoKit
         var url = URLComponents(string:"https://auth.openai.com/oauth/authorize")!
         url.queryItems = ["response_type":"code","client_id":client,"redirect_uri":Self.redirect,
             "scope":"openid profile email offline_access","state":state,"code_challenge":hash,"code_challenge_method":"S256",
-            "id_token_add_organizations":"true","codex_cli_simplified_flow":"true","originator":"mobiledive"]
+            "id_token_add_organizations":"true","codex_cli_simplified_flow":"true","originator":"iosdive"]
             .map { URLQueryItem(name:$0.key,value:$0.value) }
         return url.url!
     }

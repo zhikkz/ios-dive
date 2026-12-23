@@ -15,6 +15,11 @@ enum SpeechCue {
         guard chinese(lower) else { return lower }
         return lower.applyingTransform(StringTransform("Hant-Hans"), reverse: false) ?? lower
     }
+    /// The first use of these tables takes a tenth of a second, too long for a sentence.
+    static func warm() {
+        _ = level("聽")
+        _ = sound("听")
+    }
     /// Letters and digits only.
     static func plain(_ text: String) -> String { String(level(text).filter { $0.isLetter || $0.isNumber }) }
     /// Without the words that only soften: 打开微信吧 asks for what 打开微信 does.
@@ -79,6 +84,14 @@ enum SpeechCue {
         return only(words, nods)
     }
 
+    private static let assents = nods.union(["允许", "同意", "确认", "确定", "批准", "付", "付款", "支付", "买", "发", "发送", "就这样", "没错", "allow", "allowit", "approve", "confirm", "accept", "agree", "goahead", "doit", "please", "payit", "pay", "sendit"])
+    /// A yes to a question that needs a tap: 允许, 好的，付吧, "go ahead".
+    static func agrees(_ text: String) -> Bool {
+        var words = Substring(core(text).filter { !"吧啊呀".contains($0) })
+        while words.count > 1, let first = words.first, hums.contains(first) { words.removeFirst() }
+        return only(words, assents)
+    }
+
     private static let leads: Set<String> = [
         "你好", "你好帮我", "你好请帮我", "帮我", "帮我把", "帮我看", "帮我看看", "请帮我", "请帮我把", "请问", "我说", "我想", "我要", "我想要", "那个", "就是", "然后",
         "hey", "please", "canyou", "couldyou", "iwantto", "iwanna", "idlike", "idliketo",
@@ -107,52 +120,157 @@ enum SpeechCue {
         case none
         /// A few words of the reply. Too few to tell who said them.
         case unsure
-        /// The microphone only heard the reply.
+        /// The microphone only heard the reply, perhaps with a slip or two.
         case whole
-        /// The owner talked over it, and this is what they said.
-        case mixed(String)
+        /// The owner spoke before, over or right after it, and this is what they said.
+        /// Not alone when it may only make sense with the words it shares with the reply.
+        case mixed(String, alone: Bool)
+        /// A sentence of the reply with something else in one place: 八点 for 七点.
+        case changed
     }
-    /// Chinese characters, and whole words of languages with spaces.
-    static func units(_ text: String) -> [String] {
-        var found = [String](), word = ""
-        for character in level(text) {
-            if chinese(String(character)) {
-                if !word.isEmpty { found.append(word); word = "" }
-                found.append(String(character))
-            } else if character.isLetter || character.isNumber { word.append(character) }
-            else if !word.isEmpty, character != "'", character != "’" { found.append(word); word = "" }
-        }
-        return word.isEmpty ? found : found + [word]
-    }
-    private static let numbers = Set("零〇一二两三四五六七八九十百千万半0123456789".map(String.init)).union(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "am", "pm"])
+    /// A Chinese character, a word of a language with spaces, or the value of a number.
+    private struct Unit { var text: String; var place: Range<Int>; var number = false }
 
-    /// Takes away every longer run of words that the reply has too. A slip of the
-    /// recognizer may remain, but never a number: 八点 for 七点 is a correction.
-    static func echo(_ heard: String, of reply: String) -> Echo {
-        var rest = units(heard)
-        let said = units(reply), signs = rest.contains(where: chinese), count = rest.count
-        guard count > 0, !said.isEmpty else { return .none }
-        let least = signs ? 4 : 2
-        if count < least { return run(rest, said)?.count == count ? .unsure : .none }
-        while let part = run(rest, said), part.count >= least { rest.replaceSubrange(part, with: ["\n"]) }
-        rest.removeAll { $0 == "\n" }
-        guard rest.count < count else { return .none }
-        let words = rest.joined(separator: signs ? "" : " ")
-        let slip = rest.count <= count / (signs ? 6 : 5) && !rest.contains { numbers.contains($0) || $0.contains(where: \.isNumber) }
-        return rest.isEmpty || slip && !stops(words) ? .whole : .mixed(words)
-    }
-    /// The longest run of `words` that is also in `said`.
-    private static func run(_ words: [String], _ said: [String]) -> Range<Int>? {
-        var best = 0..<0, before = [Int](repeating: 0, count: said.count + 1)
-        for (index, word) in words.enumerated() {
-            var now = [Int](repeating: 0, count: said.count + 1)
-            for (place, other) in said.enumerated() where word == other {
-                now[place + 1] = before[place] + 1
-                if now[place + 1] > best.count { best = index + 1 - now[place + 1]..<index + 1 }
-            }
-            before = now
+    private static let digits: [Character: Int] = ["零": 0, "〇": 0, "一": 1, "二": 2, "两": 2, "三": 3, "四": 4, "五": 5, "六": 6, "七": 7, "八": 8, "九": 9]
+    private static let powers: [Character: Int] = ["十": 10, "百": 100, "千": 1000, "万": 10000]
+    private static let spelled: [String: Int] = [
+        "zero": 0, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14,
+        "fifteen": 15, "sixteen": 16, "seventeen": 17, "eighteen": 18, "nineteen": 19, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60, "seventy": 70, "eighty": 80, "ninety": 90,
+    ]
+    /// 二十五 is 25, and 一二三 is 123.
+    private static func value(_ run: [Character]) -> String {
+        guard run.contains(where: { powers[$0] != nil }) else { return String(Int(run.map { String(digits[$0]!) }.joined()) ?? 0) }
+        var whole = 0, part = 0, last = 0
+        for sign in run {
+            if let digit = digits[sign] { last = digit } else if sign == "万" { whole = (whole &+ part &+ last) &* 10000; part = 0; last = 0 }
+            else { part = part &+ max(last, 1) &* powers[sign]!; last = 0 }
         }
-        return best.isEmpty ? nil : best
+        return String(whole &+ part &+ last)
+    }
+    private static func parts(_ level: [Character]) -> [Unit] {
+        var found = [Unit](), index = 0
+        func word(_ fits: (Character) -> Bool) -> Range<Int> {
+            let start = index
+            while index < level.count, fits(level[index]) { index += 1 }
+            return start..<index
+        }
+        while index < level.count {
+            let sign = level[index]
+            if digits[sign] != nil || powers[sign] != nil {
+                let place = word { digits[$0] != nil || powers[$0] != nil }
+                found.append(Unit(text: value(Array(level[place])), place: place, number: true))
+            } else if sign == "半", index > 0, level[index - 1] == "点" {
+                found.append(Unit(text: "30", place: index..<index + 1, number: true)); index += 1
+            } else if chinese(String(sign)) {
+                found.append(Unit(text: String(sign), place: index..<index + 1)); index += 1
+            } else if sign.isNumber {
+                let place = word(\.isNumber), text = String(level[place])
+                found.append(Unit(text: Int(text).map(String.init) ?? text, place: place, number: true))
+            } else if sign.isLetter {
+                let place = word { ($0.isLetter && !chinese(String($0))) || $0 == "'" || $0 == "’" }
+                let text = String(level[place].filter(\.isLetter))
+                if let count = spelled[text] {
+                    // Twenty five.
+                    if count < 10, count > 0, let last = found.last, last.number, let tens = Int(last.text), (20...90).contains(tens), tens % 10 == 0, level[last.place].contains(where: \.isLetter) {
+                        found[found.count - 1] = Unit(text: String(tens + count), place: last.place.lowerBound..<place.upperBound, number: true)
+                    } else { found.append(Unit(text: String(count), place: place, number: true)) }
+                } else { found.append(Unit(text: text, place: place, number: text == "am" || text == "pm")) }
+            } else { index += 1 }
+        }
+        return found
+    }
+    static func units(_ text: String) -> [String] { parts(Array(level(text))).map(\.text) }
+
+    /// How a sign sounds, with those alike that are often mixed up: zh and z, ng and n.
+    private static func sound(_ text: String) -> String {
+        let latin = (text.applyingTransform(StringTransform("Han-Latin; Latin-ASCII"), reverse: false) ?? text).lowercased()
+        return latin.replacingOccurrences(of: "ng", with: "n").replacingOccurrences(of: "zh", with: "z").replacingOccurrences(of: "ch", with: "c").replacingOccurrences(of: "sh", with: "s")
+    }
+    /// Recognition slips to words that sound the same: 您 for 你, 听 for 厅.
+    private static func alike(_ one: Unit, _ two: Unit) -> Bool {
+        if one.number || two.number { return one.text == two.text }
+        guard chinese(one.text), chinese(two.text) else { return !chinese(one.text) && !chinese(two.text) && one.text.first == two.text.first }
+        let first = sound(one.text), second = sound(two.text)
+        return first == second || abs(first.count - second.count) == 1 && min(first.count, second.count) > 1 && (first.hasPrefix(second) || second.hasPrefix(first))
+    }
+    /// A short rest that can't be a slip, because it means something by itself.
+    static func means(_ text: String) -> Bool {
+        stops(text) || nod(text) && !hum(text) || ["不", "不行", "不对", "不是", "不好", "不用", "不发", "没有", "no", "nope", "not"].contains(core(text)) || ChineseCue.instant(text) != nil
+    }
+
+    /// Lays the words along the reply, the way one compares two spellings, and
+    /// looks at what doesn't fit: before it, after it and in between.
+    static func echo(_ heard: String, of reply: String) -> Echo {
+        let level = Array(level(heard)), plain = Array(heard.precomposedStringWithCompatibilityMapping)
+        let source = plain.count == level.count ? plain : level
+        let own = parts(level), said = parts(Array(self.level(reply)))
+        let signs = own.contains { chinese($0.text) || $0.number && level[$0.place].contains { chinese(String($0)) } }, count = own.count, least = signs ? 4 : 3
+        guard count > 0, !said.isEmpty else { return .none }
+        // Too few to compare any further. One of four may have been misheard.
+        if count <= least {
+            let misses = said.indices.dropLast(count - 1).map { start in own.indices.filter { own[$0].text != said[start + $0].text } }
+            let exact = misses.contains { $0.isEmpty }
+            if count < least { return exact ? .unsure : .none }
+            if exact { return .whole }
+            for (start, odd) in misses.enumerated() where signs && odd.count == 1 && alike(own[odd[0]], said[start + odd[0]]) { return .unsure }
+        }
+        // The best stretch of the one along the other: 3 for the same, 2 off for anything else.
+        let wide = said.count + 1
+        var score = [Int32](repeating: 0, count: (count + 1) * wide), best = 0
+        for row in 1...count {
+            for column in 1..<wide {
+                let at = row * wide + column
+                let same = own[row - 1].text == said[column - 1].text
+                score[at] = max(0, score[at - wide - 1] + (same ? 3 : -2), score[at - wide] - 2, score[at - 1] - 2)
+                if score[at] > score[best] { best = at }
+            }
+        }
+        var row = best / wide, column = best % wide, fits = 0, slips = 0, odd = [Int](), swaps = [(Int, Int)]()
+        let end = row, after = column
+        while score[row * wide + column] > 0 {
+            let at = row * wide + column, same = own[row - 1].text == said[column - 1].text
+            if score[at] == score[at - wide - 1] + (same ? 3 : -2) {
+                if same { fits += 1 } else { slips += 1; odd.append(row - 1); swaps.append((row - 1, column - 1)) }
+                row -= 1; column -= 1
+            } else if score[at] == score[at - wide] - 2 { slips += 1; odd.append(row - 1); row -= 1 } else { slips += 1; column -= 1 }
+        }
+        // Mostly other words: a request that happens to share some with the reply.
+        guard fits >= least, fits * 2 >= count else { return .none }
+        func text(_ range: Range<Int>) -> String {
+            range.isEmpty ? "" : String(source[own[range.lowerBound].place.lowerBound..<(range.upperBound < count ? own[range.upperBound].place.lowerBound : source.count)])
+                .trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "，,。.、；;：:？?！!")))
+        }
+        // 停 in the middle of it, too.
+        var run = [Int]()
+        for place in odd.reversed() + [-1] {
+            if let last = run.last, place != last + 1 {
+                let words = text(run[0]..<last + 1)
+                if stops(words) { return .mixed(words, alone: true) }
+                run = []
+            }
+            run.append(place)
+        }
+        let long = count >= 9
+        let same = slips <= max(1, (fits + slips) / 5) && (long || swaps.allSatisfy { !signs && !(own[$0].number && said[$1].number) || alike(own[$0], said[$1]) })
+        guard same else { return .changed }
+        func slip(_ range: Range<Int>, _ next: Range<Int>, last: Bool) -> Bool {
+            let words = text(range)
+            if range.isEmpty || hum(words) || ["a", "an", "the", "and"].contains(core(words)) { return true }
+            if means(words) { return false }
+            // The reply is over, or hadn't begun. A final 了 or 元 is still no answer.
+            guard next.count == range.count else { return last && range.count == 1 && "了吗呢啊吧的呀嘛哦分元块号".contains(words) }
+            return range.count <= (signs ? 2 : 1) && count >= (signs ? 6 : 5) && zip(range, next).allSatisfy { alike(own[$0], said[$1]) }
+        }
+        let first = 0..<row, last = end..<count
+        let rest = [slip(first, max(0, column - row)..<column, last: false) ? "" : text(first),
+                    slip(last, after..<min(said.count, after + last.count), last: true) ? "" : text(last)].filter { !$0.isEmpty }
+        let left = rest.joined(separator: " ")
+        return rest.isEmpty ? .whole : .mixed(left, alone: fits >= (signs ? 8 : 6) + slips * 2 || means(left))
+    }
+    /// Whether the reply ends about where these words do. That part is heard last.
+    static func ends(_ reply: String, with heard: String) -> Bool {
+        guard let last = units(heard).last else { return false }
+        return units(reply).suffix(3).contains(last)
     }
     /// Enough words that somebody must really be talking.
     static func telling(_ heard: String) -> Bool { units(heard).count >= (chinese(heard) ? 4 : 2) }
@@ -240,8 +358,8 @@ enum ChineseCue {
     private static let things: Set<String> = ["视频", "视频通话", "录音", "提醒", "翻译", "密码", "提示", "电视", "健身", "手表"]
     private static func app(_ raw: String) -> String? {
         var name = raw.trimmingCharacters(in: breaks)
-        if things.contains(name) { return nil }
         for extra in ["一下", "我的", "手机上的", "手机里的"] where name.hasPrefix(extra) { name = String(name.dropFirst(extra.count)).trimmingCharacters(in: breaks) }
+        if things.contains(name) { return nil }
         for extra in ["app", "应用程序", "应用", "软件"] where name.hasSuffix(extra) && name.count > extra.count { name = String(name.dropLast(extra.count)).trimmingCharacters(in: breaks) }
         guard LaunchName.valid(name), name.count <= 14, name.split(separator: " ").count <= 3 else { return nil }
         guard whole.contains(name) || !inside.contains(where: name.contains) else { return nil }

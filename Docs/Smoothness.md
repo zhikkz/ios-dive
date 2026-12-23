@@ -11,7 +11,7 @@ MiniSkydive runs on Mac, Linux and Android and is written in Python. Nothing was
 | 停止词 / Stop words | 部分识别结果就生效。最终结果如果是别的话，按新请求处理；3 秒没有下文就当作停止。边念边喊“停”也有效 / On the first partial, settled by the final or after 3 s, also over the voice | `SpeechCue.stops`, `RouterCall.halt` |
 | 语气词过滤 / Fillers | “嗯”从不打断。“好的”只在它提过问题时才算回答 / Hums never count, nods only after a question | `SpeechCue.hum`, `.nod` |
 | 插话时软暂停 / Soft pause on barge-in | 每次听到新内容，操作最多再等 1.4 秒，总共不超过 6 秒 / 1.4 s after each new word, 6 s in all | `RouterCall.hold`, `.held` |
-| 分辨自己的声音 / Knowing its own voice | 只在扬声器正在朗读、麦克风能听到时比对。去掉正在念的内容，剩下的才算你说的 / Only while the speaker is on. What remains without the reply is yours | `SpeechCue.echo`, `SpokenReply.reading` |
+| 分辨自己的声音 / Knowing its own voice | 只在扬声器正在朗读、麦克风能听到时比对。去掉正在念的内容（允许听错个别字、数字写法不同），剩下的才算你说的 / Only while the speaker is on. What remains without the reply is yours, even if a word was misheard or a number is written another way | `SpeechCue.echo`, `SpokenReply.reading` |
 | 不相干的话不影响任务 / Aside, then carry on | 模型判断不是对它说的，就继续上一个没做完的请求 / An ignored sentence gives the last request back | `RouterCall.begin` |
 | 预测说完了没有 / Guessing the end of a turn | 文字不变且安静 0.3 秒就先请求模型，每句最多两次。“帮我把…”这样的半句除外 / Words and room rest for 0.3 s | `RouterCall.listenForLull` |
 | 只追加的历史 / Append-only history | 打断后注明已完成的步骤 / Steps already done are noted | `RouterCall.serve` |

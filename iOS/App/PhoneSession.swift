@@ -511,8 +511,6 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                         try await settle()
                                         // Nobody answers a picture faster than this.
                                         movedAt=now+0.2
-                                        // Only a Return can follow, and it waits for that answer too.
-                                        break
                                     }
                                 }
                                 scrolling=false

@@ -79,8 +79,8 @@ import Foundation
     /// The stop word that ended the work, until the whole sentence is known, and
     /// what makes sure of it if that never comes.
     private var halted: (words: String, sure: Task<Void, Never>)?
-    /// Whether the open question already said how to answer it.
-    private var hinted = false
+    /// How often the open question said how to answer it.
+    private var hints = 0
     /// The last request that something cut short. Words that turn out to be for
     /// somebody else give it back.
     private var unfinished: String?
@@ -96,6 +96,7 @@ import Foundation
         self.key = key
         self.capture = capture
         history.removeAll { $0["role"] as? String == "system" }
+        Task.detached(priority: .userInitiated) { SpeechCue.warm() }
         var greeted = false, failures = 0, language = setup.language
         // Only listening needs a lasting line. If it drops, the work goes on.
         while true {
@@ -126,7 +127,7 @@ import Foundation
                 // The rest of that sentence never comes.
                 goOn()
                 dropGuess()
-                began = 0; lulls = 0
+                began = 0; lulls = 0; ahead = nil
                 if let halted { halt(halted.words, sure: true) }
                 if !active, greeted { return }
                 if error is CancellationError || error is GlideError { throw error }
@@ -199,12 +200,15 @@ import Foundation
         if heard.final { self.began = 0; lulls = 0 }
         let busy = work != nil && early == nil || halted != nil
         let reading = reading?(), aloud = reading?.ago == 0
-        /// The words that may be a stop word: without those of the voice.
-        var own = words
+        /// What the owner said, without the words of the voice.
+        var own = words, alone = true
         // Whoever starts after the voice has ended isn't its echo.
         if let reading, reading.leaks, began < now - reading.ago + 0.5 {
+            // An answer that repeats an earlier part of the question, once it is over.
+            let answered = heard.final && line.waiting && began > now - reading.ago && !SpeechCue.ends(reading.text, with: words)
             switch SpeechCue.echo(words, of: reading.text) {
             case .none: break
+            case .whole where answered, .unsure where answered: break
             case .whole:
                 if heard.final { counters["echo", default: 0] += 1; nothing() }
                 return
@@ -212,24 +216,35 @@ import Foundation
                 // The voice itself may be saying 取消. The whole sentence tells.
                 guard heard.final else { if busy, SpeechCue.stops(words) { hold() }; return }
                 if !SpeechCue.stops(words) { counters["echo", default: 0] += 1; nothing(); return }
-            case .mixed(let rest):
-                own = rest
-                // One odd character is more likely a slip, until the sentence is over.
-                if !heard.final, SpeechCue.units(rest).count < 3, !SpeechCue.stops(rest) { return }
+            case .changed:
+                // A correction, or badly heard. Only the whole sentence is worth asking about.
+                if !heard.final { return }
+            case .mixed(let rest, let whole):
+                own = rest; alone = whole
+                // One odd character is more likely a slip, unless it means something,
+                // is a number or there was a question.
+                let units = SpeechCue.units(rest)
+                if units.count < (heard.final ? 2 : 3), !SpeechCue.means(rest), !heard.final || !line.waiting && units.first != "半" && Int(units.first ?? "") == nil {
+                    if heard.final { counters["echo", default: 0] += 1; nothing() }
+                    return
+                }
             }
         }
         // To stop can't wait for the end of a sentence, for a model or for anything else.
         if SpeechCue.stops(own) {
             if busy { halt(own, sure: heard.final); return }
             // Said to the voice, with nothing else to stop.
-            if aloud, work == nil { hushed = true; onTalk?() }
-            if hushed, !heard.final || !line.waiting { return }
+            if aloud, work == nil || early != nil { hushed = true; onTalk?() }
+            if hushed, !heard.final || !line.waiting {
+                if heard.final { nothing() } else { dropGuess() }
+                return
+            }
         } else if !heard.final { halted?.sure.cancel() }
         // Spoken words don't answer a question that needs a tap.
-        if asked != nil, SpeechCue.nod(own) {
+        if asked != nil, SpeechCue.nod(own) || SpeechCue.agrees(own) {
             if heard.final {
                 goOn()
-                if !hinted, !SpeechCue.hum(own) { hinted = true; tell(L("Tap Allow to go on.")) }
+                if hints < 2, !SpeechCue.hum(own) { hints += 1; tell(L("Tap Allow to go on.")) }
             }
             return
         }
@@ -240,19 +255,20 @@ import Foundation
             return
         }
         if aloud, SpeechCue.telling(own) { onTalk?() }
-        let core = SpeechCue.core(words)
+        if !alone { own = words }
+        let core = SpeechCue.core(own)
         if heard.final {
             defer { ahead = nil }
             counters["heard", default: 0] += 1
             #if DEBUG
-            timings.append("words \(words)")
+            timings.append("words \(own)")
             #endif
             quietAt = microphone.lastLoud
             timings.append(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early.map { SpeechCue.core($0.words) } == core ? ", already thinking" : ""))
             line.moved()
             halted?.sure.cancel(); halted = nil
             goOn()
-            if let quick, quick.core == core || PhoneMove.instant(words) == quick.gesture {
+            if let quick, quick.core == core || PhoneMove.instant(own) == quick.gesture {
                 self.quick = nil
                 quick.gate.pass()
                 settleGuesses()
@@ -262,7 +278,7 @@ import Foundation
                 settleGuesses()
             } else {
                 settleGuesses()
-                if !instantly(words, gate: Gate(open: true)) { begin(words, gate: Gate(open: true)) }
+                if !instantly(own, gate: Gate(open: true)) { begin(own, gate: Gate(open: true)) }
             }
         } else if work == nil || early != nil {
             // Fewer words were waiting for a silence. They aren't all there is.
@@ -270,9 +286,9 @@ import Foundation
             guard early.map({ SpeechCue.core($0.words) }) != core else { return }
             // Still talking: what was started for half a sentence is dropped.
             if let early { early.gate.shut(); self.early = nil; work?.cancel(); work = nil }
-            if ahead == nil, work == nil, setup.eager, let app = PhoneMove.opening(words) { open(ahead: app) }
+            if ahead == nil, work == nil, setup.eager, let app = PhoneMove.opening(own) { open(ahead: app) }
             guard setup.eager, quick?.core != core else { return }
-            if heard.finished >= 0.55 { guess(words) } else { listenForLull(words) }
+            if heard.finished >= 0.55 { guess(own) } else { listenForLull(own) }
         } else { hold() }
     }
     /// The sentence asked for nothing.
@@ -702,7 +718,7 @@ import Foundation
     private func consent(_ question: String) async -> Bool {
         let request = OwnerAsk(["text": question])
         asked = (request.id, nil)
-        hinted = false
+        hints = 0
         defer { asked = nil; onAsked?(request) }
         guard await onAsk?(request) == true else { return false }
         let end = now + 90

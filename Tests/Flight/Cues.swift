@@ -25,12 +25,30 @@ import Foundation
         for few in ["微信", "消息", "早"] { precondition(SpeechCue.echo(few, of: reply) == .unsure, few) }
         for own in ["停", "给爸爸也发一条", "再发一遍刚才那条", "几点了"] { precondition(SpeechCue.echo(own, of: reply) == .none, own) }
         // Talking over it, and a correction that only changes a number.
-        precondition(SpeechCue.echo("停，给妈妈发了消息", of: reply) == .mixed("停") && SpeechCue.echo("并且给妈妈发了消息停", of: reply) == .mixed("停"))
-        precondition(SpeechCue.echo("时间是早上八点", of: reply) == .mixed("八点") && SpeechCue.echo("给爸爸发了消息吗", of: reply) != .whole)
+        precondition(SpeechCue.echo("停，给妈妈发了消息", of: reply) == .mixed("停", alone: true) && SpeechCue.echo("并且给妈妈发了消息停", of: reply) == .mixed("停", alone: true))
+        precondition(SpeechCue.echo("时间是早上八点", of: reply) == .changed && SpeechCue.echo("给爸爸发了消息吗", of: reply) != .whole)
         let english = "The timer is set for ten minutes, starting now."
         precondition(SpeechCue.echo("timer is set for ten", of: english) == .whole && SpeechCue.echo("a timer is set for ten minutes", of: english) == .whole)
-        precondition(SpeechCue.echo("set another timer please", of: english) == .none && SpeechCue.echo("timer", of: english) == .unsure && SpeechCue.echo("timer is set for five", of: english) == .mixed("five"))
-        precondition(SpeechCue.units("用 QQ音乐 don't") == ["用", "qq", "音", "乐", "dont"] && SpeechCue.telling("放一首歌") && !SpeechCue.telling("放歌"))
+        precondition(SpeechCue.echo("set another timer please", of: english) == .none && SpeechCue.echo("timer", of: english) == .unsure && SpeechCue.echo("timer is set for five", of: english) == .mixed("five", alone: false))
+        // Badly heard, and numbers in another form.
+        for (heard, reply) in [("正在帮您找附近的餐厅", "正在帮你找附近的餐厅"), ("正在帮你找附近的餐听", "正在帮你找附近的餐厅"), ("正再帮你找附近的餐厅", "正在帮你找附近的餐厅"), ("已经找到三家餐厅", "已经找到 3 家餐厅"), ("已经设好十分钟的倒计时", "已经设好 10 分钟的倒计时。"),
+                               ("闹钟定在7点半", "闹钟定在 7:30"), ("可以这样做吗付款二十五元", "可以这样做吗？付款 25 元？"), ("一共一百零五块", "一共 105 块"), ("you have three new messages from Anna", "You have 3 new messages from Anna."),
+                               ("set for twenty five minutes", "The timer is set for 25 minutes."), ("I found a restaurant near by", "I found the restaurant near by.")] { precondition(SpeechCue.echo(heard, of: reply) == .whole, "\(heard) \(SpeechCue.echo(heard, of: reply))") }
+        // Said right before or after it, in one breath with the voice.
+        for (heard, reply, own) in [("已经给妈妈写好了消息，要发出去吗？好的。", "已经给妈妈写好了消息，要发出去吗？", "好的"), ("这家店今天不营业，要换一家吗，不用", "这家店今天不营业，要换一家吗？", "不用"), ("要换一家吗不行", "这家店今天不营业，要换一家吗？", "不行"),
+                                    ("Do you want me to send it to Anna now? No.", "Do you want me to send it to Anna now?", "No"), ("明天白天多云，最高气温二十三度打开微信", "明天白天多云，最高气温 23 度，傍晚可能有小雨。", "打开微信"),
+                                    ("正在帮你停找附近的餐厅", "正在帮你找附近的餐厅", "停"), ("別動，正在幫你找附近的餐廳", "正在帮你找附近的餐厅", "別動"), ("要发给张三还是李四李四", "要发给张三还是李四？", "李四"), ("是否现在发送，不", "是否现在发送部分照片？", "不")] {
+            precondition(SpeechCue.echo(heard, of: reply) == .mixed(own, alone: true), "\(heard) \(SpeechCue.echo(heard, of: reply))")
+        }
+        // These need the words that they share with the reply.
+        for (heard, reply) in [("定在早上七点半", "闹钟定在早上七点。"), ("给爸爸发消息，说我晚点回家", "已经给妈妈发了消息，说你晚点回家。"), ("最近的是哪家", "附近有三家餐厅，最近的是海底捞。"), ("send it to Tom", "I can send it to Anna.")] {
+            guard case .mixed(_, alone: false) = SpeechCue.echo(heard, of: reply) else { preconditionFailure("\(heard) \(SpeechCue.echo(heard, of: reply))") }
+        }
+        precondition(SpeechCue.echo("cancel the timer", of: english) == .none && SpeechCue.ends("要发给张三还是李四？", with: "还是李四") && !SpeechCue.ends("要发给张三还是李四？", with: "发给张三"))
+        for own in ["打开微博", "发给李四吧", "不是这家，换一家", "帮我查一下明天的天气然后告诉妈妈", String(repeating: "万", count: 30)] { precondition(SpeechCue.echo(own, of: "已经打开微信，发给张三了，附近有三家餐厅。") == .none, own) }
+        for yes in ["允许", "确认付款", "好的，付吧", "嗯，同意", "Allow", "go ahead", "Yes please"] { precondition(SpeechCue.agrees(yes), yes) }
+        for no in ["不允许", "不行", "取消", "换一个再付", "付款方式", "no", "嗯"] { precondition(!SpeechCue.agrees(no), no) }
+        precondition(SpeechCue.units("用 QQ音乐 don't 二十五 7:30 七点半 twenty five 一二三") == ["用", "qq", "音", "乐", "dont", "25", "7", "30", "7", "点", "30", "25", "123"] && SpeechCue.telling("放一首歌") && !SpeechCue.telling("放歌"))
         // The phone may list a name in either script.
         precondition(SpeechCue.spellings("設定") == ["設定", "设定"] && SpeechCue.spellings("虾皮购物") == ["虾皮购物", "蝦皮購物"] && SpeechCue.spellings("Maps") == ["Maps"])
         precondition(["zh-Hans-CN", "zh-Hans-SG", "en-US", "zh-Hant-TW", "zh-Hant-HK", "yue-Hant-HK", "zh-TW"].map(SpeechCue.dialect) == ["zh-CN", "zh-CN", "zh-CN", "zh-TW", "zh-HK", "zh-HK", "zh-TW"])

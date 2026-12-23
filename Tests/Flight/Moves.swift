@@ -68,7 +68,7 @@ enum RouterVault { static func read() -> String? { nil } }
                              ("返回。", .back), ("回到桌面", .home), ("返回主屏幕吧", .home), ("打开多任务", .switcher), ("往下滑一下", .drag(0.5, 0.72, 0.5, 0.28, 0.16)), ("往上翻", .drag(0.5, 0.28, 0.5, 0.72, 0.16))] {
             precondition(PhoneMove.instant(said) == step && step.valid, "\(said) \(String(describing: PhoneMove.instant(said)))")
         }
-        for longer in ["打开微信给妈妈发消息", "打开第一个视频", "打开蓝牙", "打开设置里的蓝牙", "打开", "微信", "返回首页看看", "不要打开微信", "进入房间", "打开这个链接", "已经打开微信了", "上一页", "打开她的主页", "把往下滑动关掉", "打开视频", "打开视频通话", "打开录音", "打开翻译", "打开密码"] {
+        for longer in ["打开微信给妈妈发消息", "打开第一个视频", "打开蓝牙", "打开设置里的蓝牙", "打开", "微信", "返回首页看看", "不要打开微信", "进入房间", "打开这个链接", "已经打开微信了", "上一页", "打开她的主页", "把往下滑动关掉", "打开视频", "打开一下视频", "帮我打开一下录音", "打开视频通话", "打开录音", "打开翻译", "打开密码"] {
             precondition(PhoneMove.instant(longer) == nil, longer)
         }
         // Chinese puts no space after a name, so it has to be one that can't go on.
