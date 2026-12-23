@@ -8,6 +8,15 @@ protocol VoiceInput: AnyObject {
     var droppedFrames: UInt { get }
 }
 
+/// The reply that is read out now, or was last.
+struct Reading {
+    let text: String
+    /// The microphone hears it too: neither headphones nor a paused microphone.
+    let leaks: Bool
+    /// Seconds since it ended. Zero while it goes on.
+    let ago: Double
+}
+
 /// Whoever is on the other end of a call. FlightLive owns the phone and the
 /// sharing, and decides whether a step reaches the screen. A call only asks.
 @MainActor protocol PhoneCall: AnyObject {
@@ -37,6 +46,8 @@ protocol VoiceInput: AnyObject {
     var onTrouble: ((String) -> Void)? { get set }
     /// The owner is saying something, so a reply that is being read out can stop.
     var onTalk: (() -> Void)? { get set }
+    /// What the voice says out loud, so that a call can tell it from its owner.
+    var reading: (() -> Reading?)? { get set }
 
     /// Returns when the call is over. `earlier` is set when it is dialled again.
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws

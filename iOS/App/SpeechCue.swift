@@ -33,14 +33,31 @@ enum SpeechCue {
         "stop", "stopit", "stopthat", "stopnow", "pleasestop", "wait", "waitasecond", "waitaminute", "waitamoment", "holdon", "hangon", "holdit",
         "cancel", "cancelthat", "nevermind", "dont", "pause", "enough", "thatsenough",
     ]
-    /// The whole utterance only says to stop. More than that is a new request.
+    /// With more words after them these mean the opposite, or something else: 别停, 不要取消.
+    private static let open: Set<String> = ["别", "不要", "先别", "取消", "dont", "cancel"]
+    private static let hurry = ["快点", "赶紧", "赶快", "快", "先", "你", "那", "哎呀", "okay", "ok", "please", "no"]
+    /// The whole utterance only says to stop, once or more: 快停下来, 等一下等一下.
+    /// More than that is a new request.
     static func stops(_ text: String) -> Bool {
-        var words = core(text)
+        var words = Substring(core(text))
         while words.count > 1, let first = words.first, hums.contains(first) { words.removeFirst() }
-        if halts.contains(words) { return true }
-        // 停停停, or "stop stop"
-        if let first = words.first, "停别".contains(first), words.allSatisfy({ $0 == first }) { return true }
-        return words.count > 4 && words.replacingOccurrences(of: "stop", with: "").isEmpty
+        if only(words, halts) { return true }
+        for extra in hurry where words.hasPrefix(extra) && words.count > extra.count {
+            if only(words.dropFirst(extra.count), halts) { return true }
+        }
+        return false
+    }
+    /// Made of nothing but these phrases, one after another.
+    private static func only(_ words: Substring, _ phrases: Set<String>) -> Bool {
+        if phrases.contains(String(words)) { return true }
+        guard words.count > 1, words.count <= 40 else { return false }
+        return (1..<words.count).contains { length in
+            let first = String(words.prefix(length)), rest = words.dropFirst(length)
+            guard phrases.contains(first) else { return false }
+            // 别别别 is fine, 别停 isn't.
+            if open.contains(first) { return rest.count % length == 0 && String(rest) == String(repeating: first, count: rest.count / length) }
+            return only(rest, phrases)
+        }
     }
 
     private static let hums = Set("嗯恩啊呃额哦噢喔唉哎欸诶喂呵嘿唔呀")
@@ -51,11 +68,16 @@ enum SpeechCue {
         return words.isEmpty || words.allSatisfy(hums.contains) || sounds.contains(words)
     }
     private static let nods: Set<String> = [
-        "好", "好的", "好好", "好好好", "好嘞", "行", "可以", "对", "对对", "对对对", "是", "是的", "没错", "知道了", "明白", "明白了", "不错", "很好", "继续", "谢谢", "谢谢你",
+        "好", "好的", "好好", "好好好", "好嘞", "行", "可以", "对", "对对", "对对对", "是", "是的", "没错", "没问题", "没事", "知道了", "明白", "明白了", "不错", "很好", "继续", "谢谢", "谢谢你",
         "ok", "okay", "yeah", "yep", "yes", "right", "sure", "good", "great", "nice", "cool", "goon", "thanks", "thankyou",
     ]
     /// Said to someone at work, these mean go on. They answer a question, though.
-    static func nod(_ text: String) -> Bool { hum(text) || nods.contains(core(text)) }
+    static func nod(_ text: String) -> Bool {
+        if hum(text) { return true }
+        var words = Substring(core(text))
+        while words.count > 1, let first = words.first, hums.contains(first) { words.removeFirst() }
+        return only(words, nods)
+    }
 
     private static let leads: Set<String> = [
         "你好", "你好帮我", "你好请帮我", "帮我", "帮我把", "帮我看", "帮我看看", "请帮我", "请帮我把", "请问", "我说", "我想", "我要", "我想要", "那个", "就是", "然后",
@@ -79,41 +101,68 @@ enum SpeechCue {
 
     // MARK: Echo
 
-    /// Words, or pairs of neighbouring characters where a language writes none.
-    static func pieces(_ text: String) -> [String] {
-        var found = [String](), word = "", run = [Character]()
-        func close() {
-            if !word.isEmpty { found.append(word); word = "" }
-            if run.count == 1 { found.append(String(run[0])) }
-            for index in run.indices.dropLast() { found.append(String(run[index...index + 1])) }
-            run = []
-        }
+    /// How words compare to a reply that is being read out nearby.
+    enum Echo: Equatable {
+        /// The owner's own words.
+        case none
+        /// A few words of the reply. Too few to tell who said them.
+        case unsure
+        /// The microphone only heard the reply.
+        case whole
+        /// The owner talked over it, and this is what they said.
+        case mixed(String)
+    }
+    /// Chinese characters, and whole words of languages with spaces.
+    static func units(_ text: String) -> [String] {
+        var found = [String](), word = ""
         for character in level(text) {
             if chinese(String(character)) {
-                if !word.isEmpty { close() }
-                run.append(character)
-            } else if character.isLetter || character.isNumber {
-                if !run.isEmpty { close() }
-                word.append(character)
-            } else { close() }
+                if !word.isEmpty { found.append(word); word = "" }
+                found.append(String(character))
+            } else if character.isLetter || character.isNumber { word.append(character) }
+            else if !word.isEmpty, character != "'", character != "’" { found.append(word); word = "" }
         }
-        close()
-        return found
+        return word.isEmpty ? found : found + [word]
     }
-    /// Whether the microphone only heard a reply being read out. A short Chinese
-    /// command shares its pairs with many replies, so it takes a longer one to tell.
-    static func echoes(_ heard: String, of spoken: Set<String>) -> Bool {
-        guard telling(heard) else { return false }
-        let words = pieces(heard)
-        return words.filter(spoken.contains).count * 4 >= words.count * 3
+    private static let numbers = Set("零〇一二两三四五六七八九十百千万半0123456789".map(String.init)).union(["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve", "am", "pm"])
+
+    /// Takes away every longer run of words that the reply has too. A slip of the
+    /// recognizer may remain, but never a number: 八点 for 七点 is a correction.
+    static func echo(_ heard: String, of reply: String) -> Echo {
+        var rest = units(heard)
+        let said = units(reply), signs = rest.contains(where: chinese), count = rest.count
+        guard count > 0, !said.isEmpty else { return .none }
+        let least = signs ? 4 : 2
+        if count < least { return run(rest, said)?.count == count ? .unsure : .none }
+        while let part = run(rest, said), part.count >= least { rest.replaceSubrange(part, with: ["\n"]) }
+        rest.removeAll { $0 == "\n" }
+        guard rest.count < count else { return .none }
+        let words = rest.joined(separator: signs ? "" : " ")
+        let slip = rest.count <= count / (signs ? 6 : 5) && !rest.contains { numbers.contains($0) || $0.contains(where: \.isNumber) }
+        return rest.isEmpty || slip && !stops(words) ? .whole : .mixed(words)
     }
-    /// Long enough to know whether it is one. The first word of a reply isn't.
-    static func telling(_ heard: String) -> Bool { pieces(heard).count >= (chinese(heard) ? 4 : 2) }
-    /// About how long reading it out loud takes.
-    static func seconds(_ text: String) -> Double {
-        let level = level(text), signs = level.filter { chinese(String($0)) }.count
-        let words = level.split { !($0.isLetter || $0.isNumber) || chinese(String($0)) }.count
-        return 0.28 * Double(signs) + 0.5 * Double(words)
+    /// The longest run of `words` that is also in `said`.
+    private static func run(_ words: [String], _ said: [String]) -> Range<Int>? {
+        var best = 0..<0, before = [Int](repeating: 0, count: said.count + 1)
+        for (index, word) in words.enumerated() {
+            var now = [Int](repeating: 0, count: said.count + 1)
+            for (place, other) in said.enumerated() where word == other {
+                now[place + 1] = before[place] + 1
+                if now[place + 1] > best.count { best = index + 1 - now[place + 1]..<index + 1 }
+            }
+            before = now
+        }
+        return best.isEmpty ? nil : best
+    }
+    /// Enough words that somebody must really be talking.
+    static func telling(_ heard: String) -> Bool { units(heard).count >= (chinese(heard) ? 4 : 2) }
+
+    /// A name as it was heard, then in the other script. The phone may list it in either.
+    static func spellings(_ name: String) -> [String] {
+        guard chinese(name) else { return [name] }
+        return ["Hant-Hans", "Hans-Hant"].reduce(into: [name]) { all, way in
+            if let other = name.applyingTransform(StringTransform(way), reverse: false), !all.contains(other) { all.append(other) }
+        }
     }
 
     // MARK: Voice
@@ -173,7 +222,13 @@ enum ChineseCue {
         guard let verb = opens.first(where: text.hasPrefix) else { return nil }
         guard let name = app(String(text.dropFirst(verb.count))) else { return nil }
         // 进入 is as often about a page or a room. Then the name has to be one of ours.
-        return verb != "进入" || known.contains(name) ? .open(name) : nil
+        guard verb != "进入" || known.contains(name) else { return nil }
+        // The phone may list it the way it was said, such as 設定.
+        let heard = words.precomposedStringWithCompatibilityMapping.lowercased(), level = SpeechCue.level(words)
+        if heard.count == level.count, let place = level.range(of: name, options: .backwards) {
+            return .open(String(heard.dropFirst(level.distance(from: level.startIndex, to: place.lowerBound)).prefix(name.count)))
+        }
+        return .open(name)
     }
 
     /// Parts of a longer request, or of something inside an app or in Settings.
@@ -181,8 +236,11 @@ enum ChineseCue {
                                  "蓝牙", "wifi", "无线", "热点", "飞行模式", "手电筒", "静音", "勿扰", "专注模式", "深色模式", "定位", "开关", "链接", "网页", "页面", "菜单", "文件夹", "图片", "视频号"]
     /// The names that contain one of those.
     private static let whole: Set<String> = ["发现", "查找", "搜狗", "搜狐", "搜狐视频", "搜狐新闻", "搜狗输入法", "和平精英", "和平营地", "找靓机"]
+    /// Apps, but far more often something on the page. The model can see which.
+    private static let things: Set<String> = ["视频", "视频通话", "录音", "提醒", "翻译", "密码", "提示", "电视", "健身", "手表"]
     private static func app(_ raw: String) -> String? {
         var name = raw.trimmingCharacters(in: breaks)
+        if things.contains(name) { return nil }
         for extra in ["一下", "我的", "手机上的", "手机里的"] where name.hasPrefix(extra) { name = String(name.dropFirst(extra.count)).trimmingCharacters(in: breaks) }
         for extra in ["app", "应用程序", "应用", "软件"] where name.hasSuffix(extra) && name.count > extra.count { name = String(name.dropLast(extra.count)).trimmingCharacters(in: breaks) }
         guard LaunchName.valid(name), name.count <= 14, name.split(separator: " ").count <= 3 else { return nil }
@@ -200,22 +258,35 @@ enum ChineseCue {
         "指南针", "语音备忘录", "翻译", "快捷指令", "图书", "通讯录", "查找", "app store", "应用商店", "safari", "浏览器", "chrome", "chatgpt", "豆包", "deepseek", "kimi",
     ].map(SpeechCue.level).sorted { $0.count > $1.count }
 
+    /// Longer names that begin with one of those, and things that aren't apps at all.
+    private static let longer = [
+        "文件传输助手", "微信输入法", "微信听书", "qq阅读", "京东金融", "京东到家", "百度贴吧", "百度文库", "百度翻译", "百度输入法", "美团优选", "天猫精灵", "抖音商城", "抖音精选",
+    ]
+    private static let editions = ["极速版", "国际版", "轻享版", "概念版", "特价版", "商家版", "企业版", "火山版", "青春版", "专业版", "hd"]
+    /// Everyday words as well. The sentence has to say that it means the app.
+    private static let common: Set<String> = ["信息", "短信", "电话", "邮件", "文件", "音乐", "照片", "相册", "地图", "天气", "健康", "家庭", "翻译", "图书", "查找", "钱包", "百度"]
+    private static let names = (known + longer).map { (name: $0, tight: $0.filter { $0 != " " }) }.sorted { $0.tight.count > $1.tight.count }
+
     /// The app a request begins with, once more words have followed its name:
     /// 打开微信给妈妈发… or 在淘宝上搜…. Until then it may still grow: QQ, QQ 音乐.
     static func opening(_ words: String) -> String? {
         let text = request(words, whole: false)
         let verbs = ["切换到", "打开", "启动", "切到", "进入", "用", "在", "去", "到", "上"]
         guard let verb = verbs.first(where: text.hasPrefix) else { return nil }
-        let rest = String(text.dropFirst(verb.count)).trimmingCharacters(in: breaks), tight = rest.filter { $0 != " " }
-        guard let name = known.first(where: { tight.hasPrefix($0.filter { $0 != " " }) }) else { return nil }
-        let short = name.filter { $0 != " " }, after = tight.dropFirst(short.count)
+        let tight = text.dropFirst(verb.count).trimmingCharacters(in: breaks).filter { $0 != " " }
+        guard let found = names.first(where: { tight.hasPrefix($0.tight) }), !longer.contains(found.name) else { return nil }
+        let name = found.name, after = String(tight.dropFirst(found.tight.count))
         guard after.contains(where: { $0.isLetter || $0.isNumber }),
-              !known.contains(where: { $0.count > name.count && $0.filter { $0 != " " }.hasPrefix(tight) }) else { return nil }
+              !names.contains(where: { $0.tight.count > found.tight.count && $0.tight.hasPrefix(tight) }),
+              !editions.contains(where: { $0.hasPrefix(after) || after.hasPrefix($0) }) else { return nil }
         // 用微信支付 is about the page in front, which has to stay there.
         if verb == "用", after.count < 2 || ["支", "付", "登", "分享", "授权", "打", "扫"].contains(where: after.hasPrefix) { return nil }
-        // Common words only name an app when the sentence says so.
-        if ["用", "在", "去", "到", "上"].contains(verb), !["上", "里", "中"].contains(where: after.hasPrefix),
-           ["信息", "电话", "文件", "音乐", "照片", "地图", "天气", "健康", "家庭", "翻译", "图书", "查找", "邮件", "短信", "图片", "百度"].contains(name) { return nil }
-        return name
+        guard common.contains(name) else { return name }
+        let place = ["上", "里", "中"].contains(where: after.hasPrefix) && !["的", "这", "那"].contains(where: after.dropFirst().hasPrefix)
+        if ["用", "在", "去", "到", "上"].contains(verb) { return place ? name : nil }
+        // 打开文件给我看看 and 打开照片查看 are about the page. 打开信息给妈妈发 isn't.
+        let person = after.hasPrefix("给") && ["信息", "短信", "电话", "邮件"].contains(name)
+        let search = ["app", "应用", "然后", "搜", "找", "查"].contains(where: after.hasPrefix) && !after.hasPrefix("查看")
+        return place || person || search || "，,。、；;".contains(after.first!) ? name : nil
     }
 }

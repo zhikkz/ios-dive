@@ -1,0 +1,34 @@
+# What was checked / 验证记录
+
+**还没有在真机上运行过。** 下面分别列出已经跑过的检查和没有做的事，结论只对列出的内容有效。
+
+**iOS Dive has not run on a real iPhone yet.** This page lists what was run and what wasn't.
+
+## 跑过的 / What ran
+
+`.github/workflows/checks.yml` 在每次推送后运行这些检查，不使用密钥、签名和手机。[最近的结果 / Latest results](https://github.com/zhikkz/ios-dive/actions/workflows/checks.yml)
+
+| 检查 / Check | 内容 / What it covers |
+|---|---|
+| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、18 段模拟通话、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 18 made-up calls, notices, startup, the local route, translations and links |
+| Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
+| Apple frameworks (Mac) | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
+| App without signing (Mac) | 完整 App 用 Xcode 27.3 以 Release 配置编译，并确认中文资源已打包 / The whole app builds for iPhone in Release, with its Chinese texts |
+| Chinese screens (Mac) | 在模拟器里用中文打开主要页面并截图，供人查看 / Opens the main pages in Chinese in a simulator and keeps stills for a person to look at |
+
+模拟通话使用真实的 `RouterCall`，但识别文字、模型回答、屏幕和手机都是假的。它们证明的是逻辑和先后顺序，不是真实的速度或准确率。
+
+The made-up calls run the real `RouterCall`. The recognized words, the model's answers, the screen and the phone are invented. They prove logic and order, not real speed or accuracy.
+
+## 没有做的 / What didn't
+
+- **真机上的一切 / Anything on a phone.** 配对、VPN、录屏、手势是否更顺、滑动后是否还有惯性、返回手势是否每次都生效。
+- **真实通话 / Live calls.** OpenRouter 和 Skydive 都没有接通过。中文识别的延迟和断句、各个模型的中文表现、费用都没有测量。
+- **粘贴 / Pasting.** iOS 什么时候弹出“允许粘贴”、询问时屏幕是否像预期那样变暗，以及特殊硬件键盘布局（如 Dvorak）下能否粘贴。
+- **朗读时说话 / Talking over the voice.** 用扬声器时麦克风实际听到什么。阈值来自推算。
+- **中文系统上的按钮名称 / Apple's own Chinese labels.** 指南里引用的系统菜单名称没有在 iOS 27 中文系统上逐一核对。
+- **模型测试成绩 / Model scores.** App 中的成绩是 Mobile Dive 在模拟器里用旧的提示词测的，见 [Mobile Dive 的记录](Mobile-Dive-checks.md)，没有重测。
+
+## 第一次在手机上试 / First run on a phone
+
+建议按这个顺序，每一步都不涉及付款或发送：测试一次轻点 → 打开计算器算一道题 → 在备忘录里输入一句中文 → 连续滑动时说“停” → 打开“朗读回复”后边听边说“停”。

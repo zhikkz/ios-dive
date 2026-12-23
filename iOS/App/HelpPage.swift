@@ -35,7 +35,7 @@ struct HelpPage: View {
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
                     words: "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select iOS Dive. If Developer Mode isn’t listed, wait 10 seconds while iOS Dive is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again.")
                 HelpTopic(title: "The one-time download", icon: "arrow.down", hue: .mint,
-                    words: "If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. Keep the app open until it finishes. Speak replies also gets its voice once, 28 MB.")
+                    words: "If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. Keep the app open until it finishes. Unless your iPhone is set to Chinese, Speak replies also gets its voice once, 28 MB.")
                 HelpTopic(title: "Signing in", icon: "person.fill", hue: .rose,
                     words: "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use OpenRouter instead.")
                 HelpTopic(title: "Your own VPN", icon: "lock.shield.fill", hue: .lilac,

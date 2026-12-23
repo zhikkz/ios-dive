@@ -609,6 +609,7 @@ import AVFAudio
             // Nobody should have to talk over an answer they already know.
             if let self,self.ticket==id,self.voice.talking {self.voice.stop()}
         }
+        service.reading={ [weak self] in self?.ticket==id ? self?.voice.reading:nil }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
         }
@@ -819,8 +820,12 @@ import AVFAudio
         guard ScreenFrame.hasContrast(frame) else {rejected+=1;return false}
         let requested:String?
         if case let .open(name)=command {
-            requested=await driver.resolve(name)
-            try check(id)
+            var found:String?
+            for spelling in SpeechCue.spellings(name) where found == nil {
+                found=await driver.resolve(spelling)
+                try check(id)
+            }
+            requested=found
             guard requested != nil else {rejected+=1;return false}
         } else {requested=nil}
         if command.types,now<tapped+0.2 {

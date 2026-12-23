@@ -20,6 +20,11 @@ import NaturalLanguage
     private var until = 0.0
     /// What has been handed to a voice since the last silence.
     private var voiced = ""
+    /// What was read out last, for telling it from its owner. No end while it goes on.
+    private var last = (text: "", leaks: false, ended: Double?.none)
+    var reading: Reading? {
+        last.text.isEmpty ? nil : Reading(text: last.text, leaks: last.leaks, ago: last.ended.map { now - $0 } ?? 0)
+    }
     /// Seconds and sound levels, for the report. Never the words.
     var onSpoken: ((String) -> Void)?
 
@@ -90,10 +95,14 @@ import NaturalLanguage
                 synthesizer.speak(utterance)
             }
             voiced = text
+            // The words of one that was just cut off may still be on their way.
+            let cut = last.leaks && last.ended.map { now - $0 < 1.5 } == true
+            last = (cut ? last.text + "\n" + text : text, open && !inEar, nil)
             // Longer than any voice needs, in case one never says it is done.
             let limit = max(until, now + 3 + 0.3 * Double(text.count))
             repeat { do { try await Task.sleep(for: .milliseconds(80)) } catch { return } }
                 while now - start < thought + 0.5 || (speaking && now < limit)
+            last.ended = now
             // The room still echoes for a moment.
             do { try await Task.sleep(for: .milliseconds(250)) } catch { return }
             voiced = ""
@@ -110,6 +119,7 @@ import NaturalLanguage
     }
     private func hush() {
         voiced = ""
+        if last.ended == nil { last.ended = now }
         if now < until {
             until = 0
             player?.stop()
@@ -135,7 +145,8 @@ import NaturalLanguage
     private static func language(of text: String) -> String {
         let home = HomeLanguage.first
         if SpeechCue.chinese(text), !text.unicodeScalars.contains(where: { (0x3040...0x30FF).contains($0.value) }), !home.hasPrefix("ja") { return "zh" }
-        if HomeLanguage.chinese, text.count < 12 { return "en" }
+        // A number or a time has no script. "1363" is read in the owner's own language.
+        if HomeLanguage.chinese, text.count < 12 { return text.contains(where: \.isLetter) ? "en" : "zh" }
         let guess = text.count < 12 ? nil : NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
         return String((guess ?? home).prefix { $0 != "-" })
     }

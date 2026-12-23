@@ -9,14 +9,14 @@ iOS Dive runs on the iPhone itself, without a computer in between. It is a modif
 
 ## What is different from Mobile Dive
 
-**Chinese.** The whole interface, faults, notifications and shortcuts. Instant commands such as 打开微信, 返回 and 往下滑一下 in either script. Apps open while you are still saying 打开微信给妈妈发…. Chinese, emoji and mixed text are pasted in one piece. Apps are found by their Chinese name even if the phone shows an English one. Replies are read in the right Chinese voice, and the app no longer takes them for a new request.
+**Chinese.** The whole interface, faults, notifications and shortcuts. Instant commands such as 打开微信, 返回 and 往下滑一下 in either script. Apps open while you are still saying 打开微信给妈妈发…. Chinese, emoji and mixed text are pasted in one piece. Apps are found by their Chinese name even if the phone shows an English one. Replies are read in the right Chinese voice, and the app no longer takes them for a new request. Instant commands, opening apps mid-sentence and telling its own voice from yours work only with your own mix through OpenRouter.
 
 **Smoother.** Except for the gestures, these apply to **your own mix through OpenRouter**, since Skydive decides its own pace.
 
 - **Stop means stop.** The first sound of “stop”, “wait” or 停 ends the work at once, without a model. If it turns out to be 停车场在哪 (where is the car park), it is a new request.
 - **“Mhm” doesn't interrupt.** Small sounds and “okay” leave the work alone, unless it had asked you something.
 - **It waits while you talk.** The next step holds until you finish, for up to six seconds. If your words were for somebody else, it goes on where it left off.
-- **It starts thinking earlier.** Once the recognized words rest and the room is quiet, a request goes out. Nothing touches the phone before you have really finished.
+- **It starts thinking earlier.** Once the recognized words rest and the room is quiet, a request goes out. Until you have really finished, it only opens an app you named or does a whole simple command such as 返回. Nothing else touches the phone.
 - **It doesn't go in circles.** Three taps without effect, or the same two or three pages over and over, and the model is told to try another way and thinks one level harder. A tap that changed nothing is marked with a red cross in the next picture.
 - **It remembers what was done.** Steps finished before you interrupted are noted, so nothing should be sent or bought twice.
 - **Finer gestures.** Touch points every 8 ms instead of 16. Scrolls start and stop on a minimum-jerk curve and take no longer than before. On a slow link, late points are skipped instead of adding up.
@@ -31,7 +31,7 @@ You need an iPhone with iOS 27 or later, a Mac with Xcode 27.3 and a developer t
 2. Tap **Check connection** and approve the temporary VPN. If iOS needs Apple's control files, the app downloads 20.5 MB and sends Apple device details to approve them. Try **Test one tap** before signing in.
 3. Choose an AI. **Connect ChatGPT** uses Skydive by OpenAI and needs an account with access. This is unofficial and experimental, and the sign-in may appear as Codex. **Use OpenRouter instead** lets you pick your own models and pay for what you use. Most of the smoothness above is there.
 4. Start a call and choose **Share Entire Screen**. Say “Open Calculator and multiply 47 by 29.”
-5. Say “stop” at any time. To end the call, say goodbye, stop sharing or return to the app.
+5. Say “stop” at any time. To end the call, say goodbye, stop sharing, or return to the app and tap the stop button. Opening the app alone doesn’t end it.
 
 **Typing.** iOS Dive types on a US keyboard, or on the one you choose under Settings → Keyboard. What that keyboard doesn't have is pasted, which **replaces what you copied**, and iOS may ask first. Choose **Chinese** if a Chinese keyboard is active, or **On-screen keyboard** to tap the keys instead.
 

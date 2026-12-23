@@ -37,6 +37,10 @@ enum RouterVault {
     static var all = [String: Desk]()
     /// Every request to the model, in order.
     var asked = [[String: Any]]()
+    /// Requests that were dropped because the screen moved on. On a slow machine
+    /// that can happen anywhere, so they don't count as a turn.
+    var restarts: () -> Int = { 0 }
+    var turns: Int { asked.count - restarts() }
     /// Answers for them, by turn. Nil leaves one open for good.
     var answer: (Int, Desk) -> [Reply]? = { _, _ in [.say("Done.")] }
     var delay = 0.03
@@ -114,7 +118,7 @@ final class URLSession: @unchecked Sendable {
     func data(from url: URL) async throws -> (Data, URLResponse) { (Data(), HTTPURLResponse(200)) }
     func bytes(for request: URLRequest, delegate: URLSessionTaskDelegate?) async throws -> (AsyncBytes, URLResponse) {
         let (replies, delay) = await MainActor.run { () -> ([Desk.Reply]?, Double) in
-            let desk = Desk.all[request.key]!, turn = desk.asked.count
+            let desk = Desk.all[request.key]!, turn = desk.turns
             desk.asked.append((try? JSONSerialization.jsonObject(with: request.httpBody!)) as? [String: Any] ?? [:])
             return (desk.answer(turn, desk), desk.delay)
         }

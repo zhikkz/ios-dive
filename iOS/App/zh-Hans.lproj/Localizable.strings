@@ -252,7 +252,7 @@
 "Pairing" = "配对";
 "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select iOS Dive. If Developer Mode isn’t listed, wait 10 seconds while iOS Dive is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again." = "连接你信任的 Wi-Fi，轻点“配对这台 iPhone”并允许访问本地网络。在“设置 → 隐私与安全性 → 开发者模式”中选择 iOS Dive。如果没有“开发者模式”，请在 iOS Dive 配对期间等 10 秒，再重新打开“设置”。如果需要先打开它，请重启，解锁后确认，再重新配对。";
 "The one-time download" = "一次性下载";
-"If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. Keep the app open until it finishes. Speak replies also gets its voice once, 28 MB." = "如果 iOS 需要 Apple 的控制文件，iOS Dive 会下载 20.5 MB 并安装。完成之前，请让 App 保持打开。“朗读回复”也需要下载一次语音，大小为 28 MB。";
+"If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. Keep the app open until it finishes. Unless your iPhone is set to Chinese, Speak replies also gets its voice once, 28 MB." = "如果 iOS 需要 Apple 的控制文件，iOS Dive 会下载 20.5 MB 并安装。完成之前，请让 App 保持打开。系统语言是中文时，“朗读回复”使用 iPhone 自带的声音，无需下载；其他语言会下载一次语音，大小为 28 MB。";
 "Signing in" = "登录";
 "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use OpenRouter instead." = "控制功能验证后，轻点“连接 ChatGPT”。这个独立 App 使用实验性的登录方式，所以 Safari 可能会显示 Codex。你的套餐里没有 Skydive？轻点“改用 OpenRouter”。";
 "Your own VPN" = "你自己的 VPN";
@@ -458,7 +458,7 @@
 "British" = "英国";
 "British PC" = "英国 PC";
 "Bulgarian" = "保加利亚语";
-"Bulgarian Phonetic" = "保加利亚语（语音）";
+"Bulgarian Phonetic" = "保加利亚语（按发音排列）";
 "Canadian" = "加拿大";
 "Canadian CSA" = "加拿大 CSA";
 "Croatian" = "克罗地亚语";
@@ -520,7 +520,7 @@
 "Romanian Standard" = "罗马尼亚语（标准）";
 "Russian" = "俄语";
 "Russian (PC)" = "俄语（PC）";
-"Russian Phonetic" = "俄语（语音）";
+"Russian Phonetic" = "俄语（按发音排列）";
 "Serbian" = "塞尔维亚语";
 "Serbian Latin" = "塞尔维亚语（拉丁文）";
 "Sinhala" = "僧伽罗语";
@@ -561,7 +561,7 @@
 "I’m listening" = "我在听";
 "Allow this step?" = "允许执行这一步吗？";
 "Ending session" = "正在结束通话";
-"Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type." = "加入可信任的 Wi-Fi，然后配对这台 iPhone，让 Skydive 可以轻点、轻扫和输入文字。";
+"Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type." = "连接可信任的 Wi-Fi，然后配对这台 iPhone，让 Skydive 可以轻点、轻扫和输入文字。";
 "Check that iOS can open apps and handle taps before you sign in." = "登录之前，先检查 iOS 能否打开 App 并响应轻点。";
 "This iPhone is ready. Connect your account to use Skydive." = "这台 iPhone 已准备好。连接你的账户即可使用 Skydive。";
 "Allow microphone access for iOS Dive in Settings." = "请在“设置”中允许 iOS Dive 访问麦克风。";
@@ -600,7 +600,7 @@
 "ElevenLabs hears you. %@ sees your screen." = "ElevenLabs 会听到你的声音，%@ 会看到你的屏幕。";
 "Last call" = "上次通话";
 "OpenRouter credit" = "OpenRouter 余额";
-"Not tested by us." = "未经我们测试。";
+"Not tested." = "未经测试。";
 "Tested without your own settings." = "测试时没有使用你自己的设置。";
 "%@ request" = "%@ 次请求";
 "%@ requests" = "%@ 次请求";
@@ -622,11 +622,11 @@
 "Both understand many languages." = "两者都能听懂多种语言。";
 "Can tell when you’re about to finish" = "能判断你是否快说完了";
 "Waits until you’ve finished" = "会等到你说完";
-"Tested on an iPhone screen" = "已在 iPhone 屏幕上测试";
+"Tested by Mobile Dive in an iPhone simulator" = "由 Mobile Dive 在 iPhone 模拟器中测试";
 "Time a step, tests passed, cost a request." = "依次为每步用时、通过的测试和每次请求的费用。";
 "Your pick" = "你的选择";
 "Everything else on OpenRouter" = "OpenRouter 上的其他模型";
-"Not tested by us. Some will miss." = "未经我们测试。有些模型会点不准。";
+"Not tested. Some will miss." = "未经测试。有些模型会点不准。";
 "Couldn’t load the list. Check your connection." = "无法载入列表。请检查网络连接。";
 "Loading…" = "正在载入…";
 "No match." = "没有匹配的模型。";
@@ -681,7 +681,7 @@
 "Pick your own models" = "自己挑选模型";
 "No ChatGPT plan needed. Experimental." = "无需 ChatGPT 套餐。实验性功能。";
 "Pay as you go" = "用多少付多少";
-"About 7¢ a request, 22¢ an hour. $1 to start" = "每次请求约 7 美分，每小时约 22 美分。1 美元起";
+"About 7¢ a request, 22¢ an hour. $1 to start" = "每次请求约 7 美分，每小时约 22 美分。余额约 1 美元才能开始通话";
 "What is shared" = "共享的内容";
 "ElevenLabs hears you. Your model sees the screen" = "ElevenLabs 会听到你的声音，你选的模型会看到屏幕";
 "Checking…" = "正在检查…";
@@ -698,8 +698,8 @@
 
 /* RouterAccount.swift */
 "That isn’t an OpenRouter key." = "这不是 OpenRouter 密钥。";
-"Unlock your phone to save the key." = "请解锁手机以存储密钥。";
-"Couldn’t remove the saved key. Unlock your iPhone and try again." = "无法移除已存储的密钥。请解锁 iPhone，然后重试。";
+"Unlock your phone to save the key." = "请解锁手机，以便保存密钥。";
+"Couldn’t remove the saved key. Unlock your iPhone and try again." = "无法移除已保存的密钥。请解锁 iPhone，然后重试。";
 "OpenRouter didn’t finish the sign-in. Try again." = "OpenRouter 没有完成登录。请重试。";
 
 /* SessionNotices.swift */
@@ -733,10 +733,11 @@
 "Choose one if short words are often misheard. Automatic also understands two languages at once." = "如果简短的词经常听错，就选定一种语言。“自动”还能听懂一句话里混用的两种语言。";
 "English" = "英语";
 "The open-source app this one is based on" = "本 App 所基于的开源项目";
-"Chinese pastes the text, which replaces what you copied. iOS may ask you first. On-screen keyboard taps the keys you see." = "“中文”会用粘贴的方式输入，并会替换你拷贝过的内容，iOS 可能会先询问你。“屏幕键盘”则逐个点按看到的按键。";
+"Chinese pastes the text, which replaces what you copied. iOS may ask you first. On-screen keyboard taps the keys you see." = "“中文”会用粘贴的方式输入，并会替换你拷贝过的内容，iOS 可能会先询问你。“屏幕键盘”则逐个轻点看到的按键。";
 "Chinese" = "中文";
 "Couldn’t reach OpenRouter." = "无法连接 OpenRouter。";
 "Stopped." = "已停下。";
+"Tap Allow to go on." = "请轻点“允许”以继续。";
 "That took too many steps, so I stopped." = "步骤太多了，我先停下来。";
 "The model turned down its settings. Look under Your AI, Advanced." = "模型不接受当前设置。请查看“你的 AI”中的“高级”。";
 "OpenRouter didn’t accept the saved key. Connect it again." = "OpenRouter 不接受已保存的密钥。请重新连接。";

@@ -27,6 +27,6 @@ Text your keyboard layout can't type, such as Chinese, is pasted. **That replace
 
 Reports hold connection states, times and counts. They leave out recordings, screenshots, typed text and names of people or apps. They leave the phone only if you send them. Notification previews can show answers on the Lock Screen. Change that in iPhone Settings.
 
-To remove everything, sign out in Settings, remove the local setup from the menu of **Test one tap**, revoke trust under Developer Mode, delete the VPN in iPhone Settings and delete the app.
+To remove everything, open Settings in the app. Under **Account and privacy** tap **Remove pairing**, which also deletes the local VPN, and sign out. Then revoke trust under Developer Mode and delete the app.
 
 Questions: [open an issue](https://github.com/zhikkz/ios-dive/issues/new), without private details.

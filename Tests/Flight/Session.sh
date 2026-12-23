@@ -13,5 +13,5 @@ trap 'rm -rf "$work"' EXIT
  sed -n '/^    private func deliver(/,/^    }$/p' iOS/App/FlightLive.swift | sed 's/private func deliver/func deliver/'
  echo '}'
 } > "$work/Session.swift"
-swiftc -swift-version 5 -parse-as-library iOS/App/{Words,LaunchName,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction}.swift "$work/Session.swift" -o "$work/check"
+swiftc -swift-version 5 -parse-as-library iOS/App/{Words,SpeechCue,LaunchName,Channel,ControlRecovery,Brain,SessionNotices,ScreenFrame,TypingLayout,FlightPolicy,FlightOpening,FlightFault,OwnerAsk,ScreenScope,PilotAction}.swift "$work/Session.swift" -o "$work/check"
 "$work/check"

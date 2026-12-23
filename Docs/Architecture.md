@@ -1,6 +1,6 @@
 # A session on one phone
 
-The owner pairs locally on Wi-Fi. The pairing is stored in the Keychain. The app and its embedded extension share a provider identifier, not a shared credentials store. The extension handles a bounded local route to developer services on this phone. A user can remove the local pairing and VPN through the tap-test menu. Revoke system trust separately under Developer Mode.
+The owner pairs locally on Wi-Fi. The pairing is stored in the Keychain. The app and its embedded extension share a provider identifier, not a shared credentials store. The extension handles a bounded local route to developer services on this phone. A user can remove the local pairing and VPN in Settings under Account and privacy. Revoke system trust separately under Developer Mode.
 
 ## Finding this phone's controls
 
@@ -87,7 +87,7 @@ Ending a session cancels further actions, closes media, releases the driver and 
 Everything above comes from Mobile Dive and still holds, including the build numbers it mentions, which are Mobile Dive's. These parts are new:
 
 - **Loop.** `RouterCall` stops on a word, holds while its owner talks, takes an unfinished request up again and notices circles. [Smoothness](Smoothness.md) lists each one with its limits. Every step still passes the same checks in `FlightLive`, and nothing but opening an app and whole simple commands happens before a sentence is final.
-- **Pasting.** `FlightPolicy.textSteps` types what the chosen keyboard has. If one character is missing, the whole text becomes a single `Gesture.paste`. It goes to the phone's clipboard over the paired connection, then the paste shortcut is pressed. It replaces what was there. iOS may ask its owner first. The loop recognizes the darkened screen behind that question, keeps Return back and tells the model to look. With Skydive, everything planned after a paste is dropped until it has the new picture.
+- **Pasting.** `FlightPolicy.textSteps` types what the chosen keyboard has. If one character is missing, the whole text becomes a single `Gesture.paste`. It goes to the phone's clipboard over the paired connection, then the paste shortcut is pressed. It replaces what was there. iOS may ask its owner first. The loop recognizes the darkened screen behind that question, keeps Return back and tells the model to look. With Skydive, whatever arrives before it can have seen the new picture is dropped, and a Return at the end of the text isn't pressed.
 - **Names.** `Names.rs` tries the exact name first. If no app has it, a fixed table of other names is asked, such as 微信 for WeChat. An app opens only if it is in the phone's own list and not hidden.
 - **Words.** `Words.swift` and the tables in `iOS/App/zh-Hans.lproj`. The report keeps its fixed English marks, so it can be read by anyone who helps.
 

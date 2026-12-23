@@ -11,8 +11,9 @@ extension RouterSetup {
     /// `think`, a model that went in circles thinks one level harder, this once.
     func body(_ messages: [[String: Any]], hands: RouterModel, folds: Bool, think: Bool = false) -> [String: Any] {
         var body = options(for: hands)
-        if think, let effort = (body["reasoning"] as? [String: Any])?["effort"] as? String,
-           let more = ["none": "low", "minimal": "low", "low": "medium"][effort] {
+        let reasoning = body["reasoning"] as? [String: Any]
+        let effort = reasoning?["effort"] as? String ?? (reasoning?["enabled"] as? Bool == false ? "none" : "")
+        if think, let more = ["none": "low", "minimal": "low", "low": "medium"][effort] {
             body["reasoning"] = ["effort": more]
             body["max_tokens"] = max(body["max_tokens"] as? Int ?? 0, 4000)
         }

@@ -93,7 +93,7 @@ private struct MixSections: View {
         .task { credit = await RouterCatalog.credit() }
     }
     private var footer: LocalizedStringKey? {
-        if setup.hands.passed == nil { return "Not tested by us." }
+        if setup.hands.passed == nil { return "Not tested." }
         return setup.tuning.changes > 0 ? "Tested without your own settings." : nil
     }
     /// What the choices above did for its owner, in numbers only.
@@ -191,14 +191,14 @@ private struct HandsPage: View {
     var body: some View {
         ChoicePage(title: "Sees and taps") {
             if query.isEmpty {
-                FlightSection(title: "Tested on an iPhone screen", footer: "Time a step, tests passed, cost a request.", inset: 18) {
+                FlightSection(title: "Tested by Mobile Dive in an iPhone simulator", footer: "Time a step, tests passed, cost a request.", inset: 18) {
                     ForEach(RouterModel.tested) { model in row(model) }
                 }
             }
             if !RouterModel.tested.contains(where: { $0.id == hands.id }), query.isEmpty {
                 FlightSection(title: "Your pick", inset: 18) { row(hands) }
             }
-            FlightSection(title: "Everything else on OpenRouter", footer: "Not tested by us. Some will miss.", inset: 18) {
+            FlightSection(title: "Everything else on OpenRouter", footer: "Not tested. Some will miss.", inset: 18) {
                 if found.isEmpty {
                     Text(failed ? "Couldn’t load the list. Check your connection." : others.isEmpty ? "Loading…" : "No match.")
                         .font(.subheadline).foregroundStyle(FlightPalette.detail).padding(18).frame(maxWidth: .infinity, alignment: .leading)

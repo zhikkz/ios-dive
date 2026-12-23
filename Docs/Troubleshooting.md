@@ -469,8 +469,6 @@ iOS Dive stopped while this iPhone was offline.
 
 The message says what ended the call. Start again when you’re ready.
 
-“Turn your iPhone upright” on an iPhone Duo is a bug up to build 20. It appeared even when the phone was upright. Update to build 21.
-
 ### MD-71
 
 **Microphone is off**
@@ -499,7 +497,7 @@ iOS Dive couldn’t start or keep a session with OpenAI. The app shows the reaso
 1. Check your internet connection and try again.
 2. If you normally use a VPN, iOS Dive Local replaced it for this call. Open the guide from Details to share one VPN instead.
 
-The integration is unofficial, so OpenAI can change it at any time. A declined account is [MD-76](#md-76) from build 21.
+The integration is unofficial, so OpenAI can change it at any time. A declined account is [MD-76](#md-76).
 
 ### MD-74
 
@@ -518,7 +516,7 @@ Skydive reported a problem that ended the call, or refused to start it. The app 
 1. If the message mentions a limit, check your Skydive usage in ChatGPT and start again after it resets.
 2. Otherwise tap Try again. If it keeps happening, send the report from Details.
 
-Up to build 19, any error from Skydive ended the call and showed MD-73 with “Check your plan and usage”, even when the plan was fine. From build 20 a call carries on after an error that only turned down one step.
+A call carries on after an error that only turned down one step.
 
 ### MD-76
 
@@ -530,6 +528,6 @@ OpenAI turned down the ChatGPT account you connected (HTTP 401 or 403). This is 
 2. In the EEA, the UK and Switzerland, only Business Premium includes it.
 3. If you have more than one account or workspace, sign out in iOS Dive and connect the right one.
 
-Plans and regions change. [OpenAI’s Skydive page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) has the current list. Up to build 20 this appeared as MD-73.
+Plans and regions change. [OpenAI’s Skydive page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) has the current list.
 
 <!-- Changed for iOS Dive. See NOTICE. -->

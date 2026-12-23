@@ -86,6 +86,12 @@ def main():
     for (code, title), (_, translated) in zip(english, chinese):
         if title in table and table[title] != translated:
             problems.append(f"{code}: the Chinese guide says {translated}, the app says {table[title]}")
+    # Links between documents that lead nowhere.
+    for page in [*root.glob("*.md"), *(root / "Docs").rglob("*.md")]:
+        for link in re.findall(r"\]\(([^)\s#]+)[^)]*\)|(?:src|href)=\"([^\"#]+)", page.read_text(encoding="utf-8")):
+            link = link[0] or link[1]
+            if "://" not in link and not link.startswith("mailto:") and not (page.parent / link).exists():
+                problems.append(f"{page.relative_to(root)}: there is no {link}")
     if problems:
         print("\n".join(dict.fromkeys(problems)))
         sys.exit(f"{len(problems)} problems")

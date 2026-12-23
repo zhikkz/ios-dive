@@ -1,12 +1,12 @@
 // Changed for iOS Dive. See NOTICE.
 import Foundation
 
-/// Measured on December 22, 2026: two rounds of seven requests in Apple's own
+/// Measured by Mobile Dive on December 22, 2026: two rounds of seven requests in Apple's own
 /// apps on an iPhone 18 Pro simulator, through the app's own code. Right means
 /// the phone showed the result and the answer came within 50 seconds. `pace` is
 /// the median until a whole step arrives, from a separate test of 21 taps.
 /// Terra did its requests on the standard tier, which is slower, and ran out of
-/// time twice. More in Docs/Checks.md.
+/// time twice. More in Docs/Mobile-Dive-checks.md.
 extension RouterModel {
     static let tested = [
         RouterModel(id: "openai/gpt-6.1-terra", name: L("GPT-6.1 Terra, fast tier"), maker: "OpenAI", pixels: true, chains: true,
