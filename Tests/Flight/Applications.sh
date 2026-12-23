@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 # Exercise the exact resolver on synthetic dictionaries. No live phone, app records or account.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
@@ -66,6 +67,78 @@ mod tests {
         let list = requested_list(|_| { attempts += 1; Some(vec![]) }).unwrap();
         assert_eq!(attempts, 1);
         assert!(resolve(&list, "Missing").is_none());
+    }
+    #[test] fn another_name_opens_the_installed_app(){
+        let phone=listed(vec![record("com.tencent.xin","WeChat","User"),record("com.apple.Preferences","Settings","System"),
+            record("com.apple.mobiletimer","Clock","System"),record("tv.danmaku.bilianime","哔哩哔哩","User"),
+            record("com.autonavi.amap","高德地图","User"),record("cn.12306.rails12306","铁路12306","User")]);
+        for (query,id) in [("微信","com.tencent.xin"),("WeChat","com.tencent.xin"),("设置","com.apple.Preferences"),("設定","com.apple.Preferences"),
+           ("闹钟","com.apple.mobiletimer"),("秒表","com.apple.mobiletimer"),("Bilibili","tv.danmaku.bilianime"),("B站","tv.danmaku.bilianime"),
+           ("b 站","tv.danmaku.bilianime"),("高德","com.autonavi.amap"),("12306","cn.12306.rails12306")]{
+            assert_eq!(resolve(&phone,query).as_deref(),Some(id),"{query}");
+        }
+        // Part of another name is no more a match than part of a label.
+        for query in ["微","闹","系统","com.tencent.xin"]{ assert_eq!(resolve(&phone,query),None,"{query}"); }
+        // Listed in Chinese, asked for in English.
+        assert_eq!(resolve(&listed(vec![record("com.tencent.xin","微信","User")]),"wechat").as_deref(),Some("com.tencent.xin"));
+        // The phone's own spelling of the identifier is what comes back.
+        assert_eq!(resolve(&listed(vec![record("com.apple.passwords","Passwords","System")]),"密码").as_deref(),Some("com.apple.passwords"));
+    }
+    #[test] fn another_name_finds_only_what_is_installed_and_shown(){
+        let other=record("sample.tides","Tide Guide","User");
+        for (names,id) in OTHER_NAMES { for name in *names {
+            assert_eq!(resolve(&listed(vec![other.clone()]),name),None,"{name}");
+            assert_eq!(resolve(&[],name),None);
+            for (k,v) in [("IsHidden",Value::Boolean(true)),("IsAppClip",Value::Boolean(true)),("SBAppTags",Value::Array(vec![Value::String("hidden".into())]))]{
+                let mut a=record(id,"Label","User");
+                a.as_dictionary_mut().unwrap().insert(k.into(),v);
+                assert_eq!(resolve(&listed(vec![a,other.clone()]),name),None,"{name}");
+            }
+        }}
+    }
+    #[test] fn a_label_wins_over_another_name(){
+        let tv=record("com.apple.tv","TV","System");
+        assert_eq!(resolve(&listed(vec![tv.clone()]),"视频").as_deref(),Some("com.apple.tv"));
+        for label in ["视频","视频 App","视频app"]{
+            for apps in [vec![tv.clone(),record("sample.video",label,"User")],vec![record("sample.video",label,"User"),tv.clone()]]{
+                assert_eq!(resolve(&listed(apps),"视频").as_deref(),Some("sample.video"),"{label}");
+            }
+        }
+    }
+    #[test] fn two_apps_with_the_label_stay_unanswered(){
+        let tv=record("com.apple.tv","TV","System");
+        for labels in [["视频","视频"],["视频 app","视频app"]]{
+            let mut apps=vec![tv.clone()];
+            apps.extend(labels.iter().enumerate().map(|(i,label)|record(&format!("sample.video{i}"),label,"User")));
+            assert_eq!(resolve(&listed(apps),"视频"),None);
+        }
+    }
+    #[test] fn width_and_the_word_app_make_no_difference(){
+        let phone=listed(vec![record("sample.tides","Tide Guide","User"),record("sample.wide","ＱＱ音乐","User"),
+            record("sample.calendar","Calendar App","User"),record("net.whatsapp.WhatsApp","WhatsApp","User"),record("com.tencent.xin","微信","User")]);
+        for (query,id) in [("Tide Guide app","sample.tides"),("Ｔｉｄｅ　Ｇｕｉｄｅ","sample.tides"),("tide guide ＡＰＰ","sample.tides"),
+           ("QQ音乐","sample.wide"),("qq音乐 App","sample.wide"),("calendar","sample.calendar"),("Calendar app","sample.calendar"),
+           ("WhatsApp","net.whatsapp.WhatsApp"),("微信app","com.tencent.xin"),("微信 APP","com.tencent.xin"),("ＷｅＣｈａｔ app","com.tencent.xin")]{
+            assert_eq!(resolve(&phone,query).as_deref(),Some(id),"{query}");
+        }
+        for query in ["App"," app ","WhatsApp Tide","Whats"]{ assert_eq!(resolve(&phone,query),None,"{query}"); }
+        // Said exactly, a label with the word is told from the one without it.
+        let both=listed(vec![record("one","Weather","System"),record("two","Weather App","User")]);
+        assert_eq!(resolve(&both,"weather").as_deref(),Some("one"));
+        assert_eq!(resolve(&both,"weather app").as_deref(),Some("two"));
+    }
+    #[test] fn each_other_name_means_one_app(){
+        let (mut names,mut ids)=(std::collections::HashSet::new(),std::collections::HashSet::new());
+        for (said,id) in OTHER_NAMES {
+            assert!(!said.is_empty());
+            for name in *said {
+                assert!(names.insert(*name),"{name} is listed twice");
+                // As resolve looks it up, or it would never be found.
+                assert_eq!(bare(&normalized(name)).replace(' ',""),*name);
+            }
+            assert!(ids.insert(id.to_lowercase()),"{id} is listed twice");
+            assert!(id.contains('.') && id.chars().all(|c|c.is_ascii_alphanumeric()||c=='.'||c=='-'),"{id}");
+        }
     }
     #[test] fn missing_and_malformed_rows(){
         let bad=vec![Value::String("not an app".into()),Value::Dictionary(plist::Dictionary::new()),record("","Calendar","System")];

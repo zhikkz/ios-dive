@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 //! RoamRun's C ABI over idevice. rr_device_tap, _swipe, _pinch, _type, _paste and
 //! _button operate the device; rr_device_elements can scroll it.
 
@@ -896,7 +897,7 @@ pub unsafe extern "C" fn rr_device_tap(device: *mut RRDevice, x: f64, y: f64) ->
 #[no_mangle]
 pub unsafe extern "C" fn rr_device_swipe(device: *mut RRDevice, x1: f64, y1: f64, x2: f64, y2: f64, duration_ms: u32) -> *mut c_char {
     let input = on_screen(&[x1, y1, x2, y2]).and_then(|()| {
-        if (50..=5000).contains(&duration_ms) { Ok(Input::Touch(drag_steps((unit(x1), unit(y1)), (unit(x2), unit(y2)), (duration_ms / 16).max(2), 16))) }
+        if (50..=5000).contains(&duration_ms) { Ok(Input::Touch(swipe_steps((unit(x1), unit(y1)), (unit(x2), unit(y2)), duration_ms))) }
         else { Err("duration must be 50...5000 ms".into()) }
     });
     unsafe { run(device, input) }
@@ -1298,7 +1299,7 @@ const LONGEST_TYPED: usize = 2000;
 
 /// Between two strokes of a text. The device keeps keys that come faster than it takes them, so
 /// too short a pause returns before the text is shown. Mobile Dive types at most 128 characters
-/// at once: on iOS 27.3 they were exact and on screen as this returned (Docs/Investigations.md).
+/// at once: on iOS 27.3 they were exact and on screen as this returned (measured by Mobile Dive).
 const STROKE_PAUSE: u64 = 8;
 
 /// A text as the keys it is typed with: each stroke whole, and the device's time after it.
@@ -1317,7 +1318,7 @@ fn type_steps(strokes: &[Stroke]) -> Vec<Step> {
 }
 
 /// How long an input may take to send, once everything is ready for it: its own length, and
-/// room for a slow link.
+/// room for a slow link. A touch's own is all its waits: `touch` never waits longer in all than they say.
 fn input_time(input: &Input) -> Duration {
     let own = match input {
         Input::Touch(steps) => steps.iter().map(|s| if let Touch::Wait(ms) = s { *ms } else { 0 }).sum(),
@@ -1454,34 +1455,43 @@ fn tap_steps(x: u16, y: u16) -> Vec<Touch> {
 
 const TAP_HOLD: u64 = 20;
 
+/// A swipe is sampled as often as a finger is on a 120 Hz screen.
+const SAMPLE: u32 = 8;
+
+/// What a scroll's movement takes besides the time asked for, to come to rest in.
+const LANDING: u64 = 64;
+
+/// How long a scroll's finger then rests before it lifts: a page let go of while it moves flies on.
+const SCROLL_REST: u64 = 50;
+
+/// A swipe that moves for `ms`.
+fn swipe_steps(from: (u16, u16), to: (u16, u16), ms: u32) -> Vec<Touch> {
+    drag_steps(from, to, ms / SAMPLE, SAMPLE.into())
+}
+
+/// How far along a movement is at `t`, both 0...1: the minimum-jerk curve, as a hand moves from rest to rest.
+fn eased(t: f64) -> f64 { t * t * t * (10.0 - 15.0 * t + 6.0 * t * t) }
+
 /// A drag: down at the start, on along the line a sample every `every` ms (slow enough to read
 /// as a drag, not a tap), down at the end, up.
 fn drag_steps(from: (u16, u16), to: (u16, u16), samples: u32, every: u64) -> Vec<Touch> {
-    let samples = samples.max(1);
     // Finish vertical scrolling with the finger at rest. A constant-speed
-    // release is a flick in UIScrollView. Keep horizontal paging unchanged.
+    // release is a flick in UIScrollView. Horizontal paging keeps the constant
+    // speed: a page turns by the speed it is let go at.
     let scroll = from.1.abs_diff(to.1) > from.0.abs_diff(to.0);
+    let samples = samples.max(1) + if scroll { (LANDING / every) as u32 } else { 0 };
     let along = |a: u16, b: u16, i: u32| {
         let t = i as f64 / samples as f64;
-        let fraction = if scroll { t + t * t - t * t * t } else { t };
+        let fraction = if scroll { eased(t) } else { t };
         (a as f64 + (b as f64 - a as f64) * fraction).round() as u16
     };
-    let mut steps = Vec::with_capacity(samples as usize * 2 + 14);
-    let tail = if scroll { i32::from(to.1).saturating_sub(i32::from(from.1)).clamp(-480,480) } else { 0 };
-    let slow = (i32::from(to.1)-tail) as u16;
+    let mut steps = Vec::with_capacity(samples as usize * 2 + 3);
     for i in 0..samples {
-        steps.push(Touch::At(finger(true, along(from.0, to.0, i), along(from.1, slow, i))));
+        steps.push(Touch::At(finger(true, along(from.0, to.0, i), along(from.1, to.1, i))));
         steps.push(Touch::Wait(every));
     }
-    if scroll {
-        for i in 0..4 {
-            let y = (i32::from(slow) + tail*i/4) as u16;
-            steps.push(Touch::At(finger(true, to.0, y)));
-            steps.push(Touch::Wait(16));
-        }
-    }
     steps.push(Touch::At(finger(true, to.0, to.1)));
-    if scroll {steps.push(Touch::Wait(50));}
+    if scroll { steps.push(Touch::Wait(SCROLL_REST)); }
     steps.push(Touch::At(finger(false, to.0, to.1)));
     steps
 }
@@ -1556,8 +1566,52 @@ fn touchscreen_of(surfaces: &[HidSurface], unique: &str) -> u64 {
         .map_or(DIGITIZER_SURFACE_MAIN_TOUCHSCREEN, |s| s.service_id)
 }
 
+/// One report of a gesture and its place in time, counted from the gesture's start.
+struct Due<'a> {
+    contacts: &'a [TouchscreenContact],
+    at: Duration,
+    /// Before a lift: how long the fingers rest where they are, however late they got there.
+    rest: Duration,
+    /// In the middle of a movement: when the report after it is due, which can stand in for it. None for one that
+    /// always goes: the first, the last before a lift, a lift, and any with other fingers down than the one before it.
+    next: Option<Duration>,
+}
+
+/// When each report of `steps` is due.
+fn timetable(steps: &[Touch]) -> Vec<Due<'_>> {
+    let mut all: Vec<Due> = Vec::with_capacity(steps.len());
+    let (mut at, mut wait) = (Duration::ZERO, Duration::ZERO);
+    for step in steps {
+        match step {
+            Touch::Wait(ms) => wait += Duration::from_millis(*ms),
+            Touch::At(contacts) => {
+                at += wait;
+                let lift = contacts.iter().any(|c| !c.touching);
+                all.push(Due { contacts, at, rest: if lift { wait } else { Duration::ZERO }, next: None });
+                wait = Duration::ZERO;
+            }
+        }
+    }
+    let same = |a: &Due, b: &Due| a.contacts.iter().map(|c| (c.identity, c.touching)).eq(b.contacts.iter().map(|c| (c.identity, c.touching)));
+    for i in 1..all.len().saturating_sub(1) {
+        // The lift itself has fingers that no longer touch, so neither it nor the one before it passes here.
+        if all[i].contacts.iter().all(|c| c.touching) && same(&all[i - 1], &all[i]) && same(&all[i], &all[i + 1]) {
+            all[i].next = Some(all[i + 1].at);
+        }
+    }
+    all
+}
+
+/// When `report` goes, `now` into the gesture and with the last one sent at `sent`: a time already past is at once, so
+/// what sending takes comes off the wait after it. None leaves it out: it is more than a sample late, and the next is due.
+fn goes(report: &Due, now: Duration, sent: Duration) -> Option<Duration> {
+    if report.next.is_some_and(|next| now > next) { return None; }
+    Some(report.at.max(sent + report.rest))
+}
+
 /// The steps, on the touch connection: the one kept, or a new one. As `press` does with keys.
 async fn touch(link: &mut Link, steps: &[Touch]) -> Result<(), String> {
+    let reports = timetable(steps);
     for attempt in 0..2 {
         let kept = link.hid.is_some();
         if !kept {
@@ -1571,35 +1625,36 @@ async fn touch(link: &mut Link, steps: &[Touch]) -> Result<(), String> {
         let hid = link.hid.as_mut().expect("just set");
         let mut sent_any = false;
         let mut failed = None;
-        for step in steps {
-            match step {
-                Touch::Wait(ms) => tokio::time::sleep(Duration::from_millis(*ms)).await,
-                Touch::At(contacts) => {
-                    match at_stop(link.stop.raised(), &link.fingers, contacts) {
-                        AtStop::GoOn => {}
-                        AtStop::Stop => return Err(STOPPED.into()),
-                        AtStop::Lift(up) => {
-                            let lifted = match build_multitouch_report(&up, None) {
-                                Ok(up) => hid.send_report(surface, up).await.is_ok(),
-                                Err(_) => false,
-                            };
-                            link.fingers.clear();
-                            if lifted { return Err(STOPPED.into()); }
-                            link.hid = None;   // as a failed send: not kept, and not said to be stopped (the connection is in doubt)
-                            return Err(LIFT_LOST.into());
-                        }
-                    }
-                    let report = build_multitouch_report(contacts, None).map_err(|e| format!("touch: {e:?}"))?;
-                    // Noted before it is sent, as a key is: cut off on its way, they may be down.
-                    link.fingers = contacts.clone();
-                    match hid.send_report(surface, report).await {
-                        Ok(()) => {
-                            sent_any = true;
-                            link.fingers.retain(|f| f.touching);
-                        }
-                        Err(e) => { failed = Some(e); break }
-                    }
+        // Each report's time is counted from here, not from the report before it: the time sending takes doesn't add up.
+        let started = tokio::time::Instant::now();
+        let mut sent = Duration::ZERO;
+        for due in &reports {
+            let Some(at) = goes(due, started.elapsed(), sent) else { continue };
+            tokio::time::sleep_until(started + at).await;
+            match at_stop(link.stop.raised(), &link.fingers, due.contacts) {
+                AtStop::GoOn => {}
+                AtStop::Stop => return Err(STOPPED.into()),
+                AtStop::Lift(up) => {
+                    let lifted = match build_multitouch_report(&up, None) {
+                        Ok(up) => hid.send_report(surface, up).await.is_ok(),
+                        Err(_) => false,
+                    };
+                    link.fingers.clear();
+                    if lifted { return Err(STOPPED.into()); }
+                    link.hid = None;   // as a failed send: not kept, and not said to be stopped (the connection is in doubt)
+                    return Err(LIFT_LOST.into());
                 }
+            }
+            let report = build_multitouch_report(due.contacts, None).map_err(|e| format!("touch: {e:?}"))?;
+            // Noted before it is sent, as a key is: cut off on its way, they may be down.
+            link.fingers = due.contacts.to_vec();
+            match hid.send_report(surface, report).await {
+                Ok(()) => {
+                    sent_any = true;
+                    sent = started.elapsed();
+                    link.fingers.retain(|f| f.touching);
+                }
+                Err(e) => { failed = Some(e); break }
             }
         }
         let Some(e) = failed else { return Ok(()) };
@@ -2663,31 +2718,176 @@ mod tests {
         let tap = tap_steps(10, 20);
         assert_eq!(reports(&tap), vec![one(TOUCHSCREEN_STATE_CONTACT, 10, 20), one(TOUCHSCREEN_STATE_RELEASE, 10, 20)]);
         assert_eq!(tap.iter().filter(|s| matches!(s, Touch::Wait(TAP_HOLD))).count(), 1);
-        let drag = drag_steps((0, 100), (100, 0), 4, 16);
+        let drag = drag_steps((0, 100), (100, 0), 4, 8);
         assert_eq!(reports(&drag), vec![
             one(TOUCHSCREEN_STATE_CONTACT, 0, 100), one(TOUCHSCREEN_STATE_CONTACT, 25, 75), one(TOUCHSCREEN_STATE_CONTACT, 50, 50),
             one(TOUCHSCREEN_STATE_CONTACT, 75, 25), one(TOUCHSCREEN_STATE_CONTACT, 100, 0), one(TOUCHSCREEN_STATE_RELEASE, 100, 0),
         ]);
-        assert_eq!(drag.iter().filter(|s| matches!(s, Touch::Wait(16))).count(), 4);
-        assert_eq!(drag_steps((5, 5), (9, 9), 0, 16).len(), 4);   // never no samples
+        assert_eq!(drag.iter().filter(|s| matches!(s, Touch::Wait(8))).count(), 4);
+        assert_eq!(drag_steps((5, 5), (9, 9), 0, 8).len(), 4);   // never no samples
+        assert_eq!(swipe_steps((5, 5), (9, 9), 0).len(), 4);
+    }
+
+    /// Each one-finger report's touch and place, and all the waits in ms.
+    fn path(steps: &[Touch]) -> (Vec<(bool, u16, u16)>, u64) {
+        let points = steps.iter().filter_map(|s| match s { Touch::At(c) => Some((c[0].touching, c[0].x, c[0].y)), _ => None }).collect();
+        (points, steps.iter().map(|s| if let Touch::Wait(ms) = s { *ms } else { 0 }).sum())
     }
 
     #[test]
     fn vertical_scroll_lands_at_rest() {
         for (from, to) in [(60000, 4000), (30000, 46000), (22000, 18000)] {
-            let steps = drag_steps((32000, from), (32000, to), 16, 16);
-            let points: Vec<_> = steps.iter().filter_map(|s| match s {
-                Touch::At(c) => Some((c[0].touching, c[0].y)),
-                _ => None,
-            }).collect();
-            assert_eq!(points[0], (true, from));
-            assert_eq!(&points[points.len()-2..], &[(true,to),(false,to)]);
-            assert!(points.windows(2).all(|p| if from>to {p[0].1>=p[1].1} else {p[0].1<=p[1].1}));
-            assert!(points[points.len()-6..].windows(2).all(|p| p[0].1.abs_diff(p[1].1)<=120));
-            assert!(matches!(steps[steps.len()-2],Touch::Wait(50)));
+            for ms in [160, 400, 650] {
+                let steps = swipe_steps((32000, from), (32000, to), ms);
+                let points = path(&steps).0;
+                assert_eq!(points[0], (true, 32000, from));
+                assert_eq!(&points[points.len()-2..], &[(true,32000,to),(false,32000,to)]);
+                assert!(points.windows(2).all(|p| if from>to {p[0].2>=p[1].2} else {p[0].2<=p[1].2}));
+                // A finger's own rate, and still before it lifts.
+                assert!(steps[..steps.len()-2].iter().all(|s| matches!(s, Touch::At(_) | Touch::Wait(8))));
+                assert!(matches!(steps[steps.len()-2],Touch::Wait(50)));
+                // How far it goes in each sample, down to the last contact.
+                let moved: Vec<f64> = points[..points.len()-1].windows(2).map(|p| p[0].2.abs_diff(p[1].2).into()).collect();
+                let average = f64::from(from.abs_diff(to)) / moved.len() as f64;
+                assert!(moved[0] < average * 0.05 && moved[moved.len()-1] < average * 0.05, "{ms} ms: {} and {} of {average}", moved[0], moved[moved.len()-1]);
+                assert!(moved.iter().all(|m| *m < average * 2.0), "{ms} ms");
+                // No faster on its last sample than the 120 in 16 ms the tail before this curve ended with.
+                assert!(moved[moved.len()-1] <= 60.0);
+            }
         }
-        let horizontal = drag_steps((30000,1000),(2000,1000),16,16);
-        assert_eq!(horizontal.len(),34);
+        // Down a slant, both ways follow the one curve: the line stays straight.
+        let slant = path(&swipe_steps((10000, 50000), (20000, 10000), 160)).0;
+        assert!(slant.iter().all(|&(_, x, y)| (f64::from(x) - 10000.0 - (50000.0 - f64::from(y)) / 4.0).abs() <= 1.0));
+    }
+
+    #[test]
+    fn a_page_turn_keeps_its_speed_to_the_lift() {
+        for (from, to) in [((30000, 1000), (2000, 1000)), ((262, 32768), (47185, 32768))] {
+            let steps = swipe_steps(from, to, 160);
+            assert_eq!(steps.len(), 42);
+            let (points, planned) = path(&steps);
+            assert_eq!(planned, 160);
+            let moved: Vec<u16> = points[..points.len()-1].windows(2).map(|p| p[0].1.abs_diff(p[1].1)).collect();
+            assert!(moved.iter().max().unwrap() - moved.iter().min().unwrap() <= 1, "{moved:?}");
+            assert_eq!(&points[points.len()-2..], &[(true, to.0, to.1), (false, to.0, to.1)]);
+            assert!(matches!(steps[steps.len()-2], Touch::At(_)));   // lifted as it moves
+        }
+    }
+
+    #[test]
+    fn a_scroll_takes_no_longer_than_it_did() {
+        // Ten samples and a tail of four, 16 ms each, and 50 ms at rest.
+        const BEFORE: u64 = 10 * 16 + 4 * 16 + 50;
+        assert_eq!(BEFORE, 274);
+        assert_eq!(path(&swipe_steps((32000, 47000), (32000, 18000), 160)).1, BEFORE);
+        for ms in 50..=5000 {
+            let planned = path(&swipe_steps((9, 9000), (9, 0), ms)).1;
+            assert!(planned <= u64::from(ms) + 64 + 50 && planned + 8 > u64::from(ms) + 64 + 50, "{ms}: {planned}");
+        }
+    }
+
+    /// `steps` sent as `touch` sends them, report `n` taking `cost(n)` ms to go: when each that went did, and what it said.
+    fn sent_in(steps: &[Touch], cost: impl Fn(usize) -> u64) -> Vec<(u64, Vec<TouchscreenContact>)> {
+        let (mut now, mut sent, mut all) = (Duration::ZERO, Duration::ZERO, Vec::new());
+        for due in &timetable(steps) {
+            let Some(at) = goes(due, now, sent) else { continue };
+            now = now.max(at);
+            all.push((now.as_millis() as u64, due.contacts.to_vec()));
+            now += Duration::from_millis(cost(all.len() - 1));
+            sent = now;
+        }
+        all
+    }
+
+    /// Every report of `steps`, in order.
+    fn all_of(steps: &[Touch]) -> Vec<Vec<TouchscreenContact>> {
+        steps.iter().filter_map(|s| if let Touch::At(c) = s { Some(c.clone()) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_gesture_keeps_to_its_timetable_while_reports_take_time() {
+        let scroll = swipe_steps((32000, 47000), (32000, 18000), 160);
+        let said = |sent: &[(u64, Vec<TouchscreenContact>)]| sent.iter().map(|s| s.1.clone()).collect::<Vec<_>>();
+        let at = |sent: &[(u64, Vec<TouchscreenContact>)]| sent.iter().map(|s| s.0).collect::<Vec<_>>();
+        // Nothing lost on the way: every report, every 8 ms.
+        let on_time = sent_in(&scroll, |_| 0);
+        assert_eq!(said(&on_time), all_of(&scroll));
+        assert_eq!(at(&on_time), (0..=28).map(|i| i * 8).chain([274]).collect::<Vec<_>>());
+        // 3 ms each: taken off the wait after it, not added 30 times. Only the rest starts from when the last point went.
+        let slow = sent_in(&scroll, |_| 3);
+        assert_eq!(said(&slow), all_of(&scroll));
+        assert_eq!(at(&slow), (0..=28).map(|i| i * 8).chain([277]).collect::<Vec<_>>());
+        // One goes late by just a sample: the next goes at once, and all are on time again after it.
+        let late = sent_in(&scroll, |n| if n == 9 { 16 } else { 0 });
+        assert_eq!(said(&late), all_of(&scroll));
+        assert_eq!(at(&late)[9..13], [72, 88, 88, 96]);
+        assert_eq!(late.last().unwrap().0, 274);
+    }
+
+    #[test]
+    fn a_gesture_running_very_late_leaves_out_only_the_middle_of_a_movement() {
+        let scroll = swipe_steps((32000, 47000), (32000, 18000), 160);
+        let page = swipe_steps((47000, 30000), (18000, 30000), 160);
+        for (steps, moves, rest) in [(&scroll, 224, 50), (&page, 160, 0)] {
+            let all = all_of(steps);
+            let kept: Vec<usize> = timetable(steps).iter().enumerate().filter(|(_, due)| due.next.is_none()).map(|(i, _)| i).collect();
+            assert_eq!(kept, [0, all.len() - 2, all.len() - 1]);
+            // Every report slow, one long stall (at the start, midway, and on the last point), and a link that hardly moves.
+            for (each, stalled, stall) in [(20, 0, 0), (0, 0, 400), (0, 10, 400), (2, 12, 60), (0, all.len() - 3, 300), (700, 0, 0)] {
+                let cost = |n| if stall > 0 && n == stalled { stall } else { each };
+                let sent = sent_in(steps, cost);
+                let went: Vec<_> = sent.iter().map(|s| s.1.clone()).collect();
+                assert_eq!(went[0], all[0], "the first contact");
+                assert_eq!(went[went.len() - 2..], all[all.len() - 2..], "the last contact and the lift");
+                // In order, none twice, and what did go was no more than a sample behind the timetable.
+                let mut left = all.iter();
+                assert!(went.iter().all(|w| left.any(|a| a == w)));
+                for (when, contacts) in &sent[1..sent.len() - 2] {
+                    let due = 8 * all.iter().position(|a| a == contacts).unwrap() as u64;
+                    assert!((due..=due + 8).contains(when), "{when} for {due}");
+                }
+                // The rest is whole, from when the last point had gone.
+                let (last, lift) = (sent[sent.len() - 2].0, sent[sent.len() - 1].0);
+                assert_eq!(lift, last + cost(sent.len() - 2) + rest);
+                // There as late as the one report then on its way made it, not as late as all of them together.
+                assert!(last <= moves.max(8 * stalled as u64 + stall) + each, "{last}");
+            }
+            assert!(sent_in(steps, |_| 20).len() < all.len());
+            assert_eq!(sent_in(steps, |_| 700).len(), 3);   // down, there, up
+        }
+    }
+
+    #[test]
+    fn a_tap_is_held_from_when_it_went_down() {
+        for cost in [0, 5, 90] {
+            let sent = sent_in(&tap_steps(10, 20), |_| cost);
+            assert_eq!(sent, [(0, finger(true, 10, 20)), (cost + TAP_HOLD, finger(false, 10, 20))]);
+        }
+    }
+
+    #[test]
+    fn a_late_pinch_still_puts_down_and_lifts_both_fingers() {
+        let steps = pinch_steps(&Pinch { centre: (0.5, 0.5), scale: 2.0, degrees: 0.0, ms: 160 }, (1.0, 1.0)).unwrap();
+        let all = all_of(&steps);
+        let on_time = sent_in(&steps, |_| 0);
+        assert_eq!(on_time.iter().map(|s| s.0).collect::<Vec<_>>(), (0..=10).map(|i| i * 16).chain([160]).collect::<Vec<_>>());
+        assert_eq!(on_time.iter().map(|s| s.1.clone()).collect::<Vec<_>>(), all);
+        let late = sent_in(&steps, |_| 50);
+        assert!(late.len() < all.len() && late.iter().all(|s| s.1.len() == 2));
+        assert_eq!((&late[0].1, &late[late.len() - 2].1, &late[late.len() - 1].1), (&all[0], &all[all.len() - 2], &all[all.len() - 1]));
+    }
+
+    /// Fingers that come and go one by one: no lateness leaves out a report that changes which are down.
+    #[test]
+    fn every_change_of_fingers_is_sent() {
+        let of = |fingers: &[(u8, bool)], x| Touch::At(fingers.iter().map(|&(identity, touching)| TouchscreenContact { identity, touching, x, y: 7 }).collect());
+        let mut steps = Vec::new();
+        for (n, fingers) in [&[(0, true)][..], &[(0, true), (1, true)], &[(0, true), (1, false)], &[(0, true)], &[(0, false)]].iter().enumerate() {
+            for i in 0..4 { steps.extend([of(fingers, n as u16 * 10 + i), Touch::Wait(8)]); }
+        }
+        let went: Vec<u16> = sent_in(&steps, |_| 1000).iter().map(|s| s.1[0].x).collect();
+        // The first and last of each run of the same fingers, and every report that has one lifted.
+        assert_eq!(went, [0, 3, 10, 13, 20, 21, 22, 23, 30, 33, 40, 41, 42, 43]);
     }
 
     /// Each frame's two fingers, in pixels of a screen `size`.
@@ -2851,7 +3051,13 @@ mod tests {
         let ten = Duration::from_secs(10);
         // A touch has room to find its surface besides.
         assert_eq!(input_time(&Input::Touch(tap_steps(1, 1))), ten + DISPLAY_WAIT * 2 + Duration::from_millis(TAP_HOLD));
-        assert_eq!(input_time(&Input::Touch(drag_steps((0, 0), (9, 9), 5000 / 16, 16))), ten + DISPLAY_WAIT * 2 + Duration::from_millis(4992));
+        assert_eq!(input_time(&Input::Touch(swipe_steps((0, 0), (9, 9), 5000))), ten + DISPLAY_WAIT * 2 + Duration::from_millis(5000));
+        assert_eq!(input_time(&Input::Touch(swipe_steps((0, 0), (0, 9), 5000))), ten + DISPLAY_WAIT * 2 + Duration::from_millis(5114));
+        // And it covers what `touch` takes on a link slow enough to lose most of the reports.
+        for steps in [tap_steps(1, 1), swipe_steps((0, 0), (0, 9000), 160), swipe_steps((0, 0), (9000, 0), 5000)] {
+            let end = sent_in(&steps, |_| 900).last().unwrap().0 + 900;
+            assert!(Duration::from_millis(end) < input_time(&Input::Touch(steps)));
+        }
         let pinch = pinch_steps(&Pinch { centre: (0.5, 0.5), scale: 2.0, degrees: 0.0, ms: 5000 }, (1.0, 1.0)).unwrap();
         assert_eq!(input_time(&Input::Touch(pinch)), ten + DISPLAY_WAIT * 2 + Duration::from_millis(4992));
         let long = Input::Type(layout_strokes(&vec![0x04; LONGEST_TYPED]).unwrap());

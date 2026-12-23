@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 #ifndef ROAMRUN_DEVICE_H
 #define ROAMRUN_DEVICE_H
 
@@ -105,7 +106,12 @@ uint8_t rr_device_way(RRDevice *device);
 /** One tap at (x, y): whatever is there gets pressed. */
 char *rr_device_tap(RRDevice *device, double x, double y);
 
-/** A finger down at (x1, y1), moved to (x2, y2) over duration_ms (50...5000), and lifted. */
+/**
+ * A finger down at (x1, y1), moved to (x2, y2) over duration_ms (50...5000), and lifted. One that goes
+ * more up or down than across is a scroll: it slows to a stop over 64 ms more and rests 50 ms before
+ * the lift, so the page stands still after it. Across, it is lifted at the speed it moved at, which
+ * turns a page.
+ */
 char *rr_device_swipe(RRDevice *device, double x1, double y1, double x2, double y2,
                       uint32_t duration_ms);
 

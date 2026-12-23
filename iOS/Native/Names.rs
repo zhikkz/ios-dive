@@ -1,4 +1,6 @@
-// Resolve only an exact, unambiguous display name on the already paired device.
+// Changed for iOS Dive. See NOTICE.
+// Resolve only an exact, unambiguous display name on the already paired device,
+// or a well-known other name for an app that is in its list.
 // No identifiers supplied by the remote party. No app list crosses the FFI or
 // outlives the session: names are read once, kept here and matched here.
 use super::*;
@@ -8,8 +10,133 @@ use plist::Value;
 /// An app the owner could open, as (normalized label, identifier).
 type Named = (String, String);
 
+/// Other names for an app: what owners say, and its identifier. iOS
+/// lists its own apps in English whatever language the phone is in, and a
+/// Chinese app under either name. Only a fallback, and only for an app that is
+/// in the phone's own list, so it can't open one that is missing or hidden.
+/// Lower case, no spaces. One line for each app, so a lite edition has its own.
+const OTHER_NAMES: &[(&[&str], &str)] = &[
+    // Apple's, simplified and then traditional.
+    (&["设置","系统设置","設定"], "com.apple.Preferences"),
+    (&["相机","照相机","相機"], "com.apple.camera"),
+    (&["照片","相册","相片","相簿","相冊"], "com.apple.mobileslideshow"),
+    (&["信息","短信","imessage","訊息","簡訊","短訊"], "com.apple.MobileSMS"),
+    (&["电话","電話"], "com.apple.mobilephone"),
+    (&["邮件","邮箱","郵件"], "com.apple.mobilemail"),
+    (&["时钟","闹钟","计时器","秒表","時鐘","鬧鐘","計時器","碼錶","秒錶"], "com.apple.mobiletimer"),
+    (&["计算器","计算机","計算機","計算器"], "com.apple.calculator"),
+    (&["日历","日曆","行事曆"], "com.apple.mobilecal"),
+    (&["提醒事项","提醒","待办事项","提醒事項"], "com.apple.reminders"),
+    (&["备忘录","便签","備忘錄"], "com.apple.mobilenotes"),
+    (&["地图","苹果地图","地圖"], "com.apple.Maps"),
+    (&["天气","天气预报","天氣"], "com.apple.weather"),
+    (&["股市","股票"], "com.apple.stocks"),
+    (&["健康"], "com.apple.Health"),
+    (&["音乐","苹果音乐","applemusic","音樂"], "com.apple.Music"),
+    (&["播客"], "com.apple.podcasts"),
+    (&["文件","檔案"], "com.apple.DocumentsApp"),
+    (&["钱包","苹果钱包","applewallet","錢包"], "com.apple.Passbook"),
+    (&["家庭"], "com.apple.Home"),
+    (&["指南针","指南針"], "com.apple.compass"),
+    (&["语音备忘录","录音","录音机","語音備忘錄"], "com.apple.VoiceMemos"),
+    (&["翻译","翻譯"], "com.apple.Translate"),
+    (&["快捷指令","捷徑"], "com.apple.shortcuts"),
+    (&["图书","苹果图书","applebooks","圖書","書籍"], "com.apple.iBooks"),
+    (&["通讯录","联系人","通訊錄","聯絡人","聯絡資訊"], "com.apple.MobileAddressBook"),
+    (&["查找","尋找"], "com.apple.findmy"),
+    (&["测距仪","測距儀"], "com.apple.measure"),
+    (&["appstore","应用商店","app商店"], "com.apple.AppStore"),
+    (&["safari","浏览器","safari浏览器","瀏覽器"], "com.apple.mobilesafari"),
+    (&["facetime","视频通话","視訊通話"], "com.apple.facetime"),
+    (&["提示"], "com.apple.tips"),
+    (&["视频","电视","appletv","電視"], "com.apple.tv"),
+    (&["健身"], "com.apple.Fitness"),
+    (&["无边记","無邊記"], "com.apple.freeform"),
+    (&["手记","手記","手札"], "com.apple.journal"),
+    (&["密码","密碼"], "com.apple.Passwords"),
+    (&["放大器","放大镜","放大鏡"], "com.apple.Magnifier"),
+    (&["手表","applewatch","手錶"], "com.apple.Bridge"),
+    // Messages, calls and work.
+    (&["微信","wechat","weixin"], "com.tencent.xin"),
+    (&["qq","腾讯qq"], "com.tencent.mqq"),
+    (&["企业微信","企微","wecom","wechatwork"], "com.tencent.ww"),
+    (&["钉钉","dingtalk"], "com.laiwang.DingTalk"),
+    (&["飞书","feishu"], "com.bytedance.ee.lark"),
+    (&["腾讯会议","tencentmeeting"], "com.tencent.meeting"),
+    (&["qq邮箱","qqmail"], "com.tencent.qqmail"),
+    // Paying, shopping and food.
+    (&["支付宝","alipay","支付寶"], "com.alipay.iphoneclient"),
+    (&["淘宝","手机淘宝","淘宝网","taobao","淘寶"], "com.taobao.taobao4iphone"),
+    (&["天猫","tmall"], "com.taobao.tmall"),
+    (&["闲鱼","咸鱼","xianyu","goofish"], "com.taobao.fleamarket"),
+    (&["京东","京东商城","jd","jingdong","京東"], "com.360buy.jdmobile"),
+    (&["拼多多","pinduoduo","pdd"], "com.xunmeng.pinduoduo"),
+    (&["得物","dewu"], "com.siwuai.duapp"),
+    (&["唯品会","vipshop"], "com.vipshop.iphone"),
+    (&["美团","meituan"], "com.meituan.imeituan"),
+    (&["美团外卖"], "com.meituan.itakeaway"),
+    (&["大众点评","点评","dianping"], "com.dianping.dpscope"),
+    // Renamed 淘宝闪购. Its owners still use the old name.
+    (&["饿了么","饿了吗","淘宝闪购","eleme","ele.me"], "me.ele.ios.eleme"),
+    // Video, music and reading.
+    (&["抖音","douyin"], "com.ss.iphone.ugc.Aweme"),
+    (&["抖音极速版"], "com.ss.iphone.ugc.aweme.lite"),
+    (&["快手","kuaishou"], "com.jiangjia.gif"),
+    (&["快手极速版"], "com.kuaishou.nebula"),
+    (&["哔哩哔哩","哔哩","b站","bilibili","嗶哩嗶哩"], "tv.danmaku.bilianime"),
+    (&["腾讯视频","tencentvideo"], "com.tencent.live4iphone"),
+    (&["爱奇艺","iqiyi"], "com.qiyi.iphone"),
+    (&["优酷","优酷视频","youku"], "com.youku.YouKu"),
+    (&["芒果tv","芒果"], "com.hunantv.imgotv"),
+    (&["网易云音乐","网易云","neteasecloudmusic","neteasemusic"], "com.netease.cloudmusic"),
+    (&["qq音乐","qqmusic"], "com.tencent.QQMusic"),
+    (&["汽水音乐"], "com.soda.music"),
+    (&["微信读书","weread"], "com.tencent.weread"),
+    (&["番茄小说"], "com.dragon.read"),
+    (&["剪映"], "com.lemon.lv"),
+    // News, search and people.
+    (&["小红书","rednote","xiaohongshu","小紅書"], "com.xingin.discover"),
+    (&["微博","新浪微博","weibo"], "com.sina.weibo"),
+    (&["知乎","zhihu"], "com.zhihu.ios"),
+    (&["豆瓣","douban"], "com.douban.frodo"),
+    (&["今日头条","头条","toutiao"], "com.ss.iphone.article.News"),
+    (&["百度","手机百度","baidu"], "com.baidu.BaiduMobile"),
+    (&["百度网盘","百度云","baidunetdisk"], "com.baidu.netdisk"),
+    (&["百度贴吧","贴吧"], "com.baidu.tieba"),
+    (&["夸克","夸克浏览器","quark"], "com.quark.browser"),
+    (&["豆包","doubao"], "com.bot.doubao"),
+    // Getting around.
+    (&["百度地图","baidumap","baidumaps"], "com.baidu.map"),
+    (&["高德地图","高德","高德导航","amap","gaode"], "com.autonavi.amap"),
+    (&["滴滴出行","滴滴","滴滴打车","didi"], "com.xiaojukeji.didi"),
+    (&["携程","携程旅行","ctrip"], "ctrip.com"),
+    (&["去哪儿","去哪儿旅行","qunar"], "com.qunar.iphoneclient8"),
+    (&["飞猪","飞猪旅行","fliggy"], "com.taobao.travel"),
+    (&["铁路12306","12306"], "cn.12306.rails12306"),
+    // Listed in English, asked for in Chinese.
+    (&["油管"], "com.google.ios.youtube"),
+    (&["推特","twitter"], "com.atebits.Tweetie2"),
+    (&["谷歌","谷歌搜索"], "com.google.GoogleMobile"),
+    (&["谷歌地图"], "com.google.Maps"),
+    (&["谷歌浏览器"], "com.google.chrome.ios"),
+];
+
+/// One spelling for what is said and what is listed: full-width letters as
+/// plain ones, lower case, single spaces.
 fn normalized(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+    let plain: String = s.chars().map(|c| match c {
+        '\u{ff01}'..='\u{ff5e}' => char::from_u32(u32::from(c)-0xfee0).unwrap_or(c),
+        _ => c,
+    }).collect();
+    plain.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase()
+}
+/// Without the "app" people add: "calendar app", and "微信app", where Chinese
+/// has no space. WhatsApp keeps its own.
+fn bare(name: &str) -> &str {
+    let Some(rest)=name.strip_suffix("app") else {return name};
+    let short=rest.trim_end();
+    let added=short.len()<rest.len() || rest.ends_with(|c: char| !c.is_ascii());
+    if added && !short.is_empty() {short} else {name}
 }
 fn listed(entries: Vec<Value>) -> Vec<Named> {
     let mut all = Vec::new();
@@ -31,13 +158,25 @@ fn listed(entries: Vec<Value>) -> Vec<Named> {
 fn resolve(apps: &[Named], requested: &str) -> Option<String> {
     let wanted = normalized(requested);
     if wanted.is_empty() || wanted.len()>240 {return None}
-    let mut found = None;
-    for (label,id) in apps {
-        if *label!=wanted {continue}
-        if found.is_some_and(|name: &String| name!=id) {return None}
-        found=Some(id);
+    let short = bare(&wanted);
+    let said = short.replace(' ',"");
+    let known = OTHER_NAMES.iter().find(|(names,_)|names.contains(&said.as_str())).map(|(_,id)|*id);
+    // The label as it is, then without "app", then another name. The next is
+    // tried only when no app fits. Two that fit are no answer at all.
+    let ways: [&dyn Fn(&Named)->bool; 3] = [
+        &|(label,_)| *label==wanted,
+        &|(label,_)| bare(label)==short,
+        &|(_,id)| known.is_some_and(|k|k.eq_ignore_ascii_case(id)),
+    ];
+    for fits in ways {
+        let mut found = None;
+        for (_,id) in apps.iter().filter(|app|fits(app)) {
+            if found.is_some_and(|name: &String| name!=id) {return None}
+            found=Some(id);
+        }
+        if found.is_some() {return found.cloned()}
     }
-    found.cloned()
+    None
 }
 // Only an explicit lookup retries an unavailable read. A successful list,
 // including an empty one, is definitive. Leave time for activation inside
