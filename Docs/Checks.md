@@ -14,7 +14,7 @@
 | Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
 | Mac: Apple frameworks | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
 | Mac: App without signing | 完整 App 用 Xcode 27.3 以 Release 配置编译，并确认中文资源已打包 / The whole app builds for iPhone in Release, with its Chinese texts |
-| Mac: Chinese screens | 在模拟器里用中文打开主要页面并截图，供人查看 / Opens the main pages in Chinese in a simulator and keeps stills for a person to look at |
+| Mac: Chinese screens | 在模拟器里用中文打开主要页面并截图，用文字识别确认显示的是中文。排版是否美观仍要人看 / Opens the main pages in Chinese in a simulator and reads the stills back. Whether they look right still takes a person |
 
 模拟通话使用真实的 `RouterCall`，但识别文字、模型回答、屏幕和手机都是假的。它们证明的是逻辑和先后顺序，不是真实的速度或准确率。
 
