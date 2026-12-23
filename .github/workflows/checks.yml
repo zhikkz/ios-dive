@@ -1,0 +1,83 @@
+name: Checks
+# No secrets, no signing, no phone. See Docs/Development.md.
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: checks-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  logic:
+    name: Logic and translations
+    runs-on: ubuntu-24.04
+    container: swift:6.2-noble
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - run: apt-get update -q && apt-get install -yq python3 make
+      - run: make linux
+  native:
+    name: Gestures and app names
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+      - run: rustup toolchain install 1.95.0 --profile minimal
+      - run: cargo fetch --locked
+        working-directory: iOS/Vendor/RoamRun/RoamRunDevice
+      - run: cargo test --offline --locked --lib
+        working-directory: iOS/Vendor/RoamRun/RoamRunDevice
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/native
+      - run: bash Tests/Flight/Applications.sh
+  mac:
+    name: Apple frameworks
+    runs-on: xcode-27
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - run: make test
+  app:
+    name: App without signing
+    runs-on: xcode-27
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - run: |
+          command -v xcodegen || brew install xcodegen
+          rustup toolchain install 1.95.0 --profile minimal
+          rustup target add --toolchain 1.95.0 aarch64-apple-ios
+      - run: FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+      - name: Build for iPhone
+        run: |
+          xcodebuild -project build/TestFlight/src/iOSDive.xcodeproj -scheme iOSDive -configuration Release \
+            -destination 'generic/platform=iOS' -derivedDataPath build/Derived CODE_SIGNING_ALLOWED=NO build > build/app.log 2>&1 \
+            || { grep -E 'error:|BUILD FAILED' build/app.log | sort -u | head -40; exit 1; }
+          app=build/Derived/Build/Products/Release-iphoneos/iOSDive.app
+          test -s "$app/zh-Hans.lproj/Localizable.strings"
+          plutil -lint "$app"/zh-Hans.lproj/*.strings
+  stills:
+    name: Chinese screens
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - run: command -v xcodegen || brew install xcodegen
+      - name: Take stills in the simulator
+        run: |
+          runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-27-" in r["identifier"]][-1])')
+          FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
+            bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-31 report
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chinese-screens
+          path: |
+            build/TestFlight/bright/qa/*/screenshots/*.png
+            build/TestFlight/bright/qa/*/build.log
+          if-no-files-found: ignore

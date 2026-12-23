@@ -1,0 +1,32 @@
+# Privacy
+
+[简体中文](zh-Hans/Privacy.md)
+
+iOS Dive is an independent open-source app that you build yourself. It has no server, account, analytics or advertising of its own. This page describes what the code does. It builds on Mobile Dive's notice.
+
+## Before a call
+
+- Your pairing and your sign-in or OpenRouter key stay in the iPhone's Keychain.
+- The local VPN connects only to developer services on this iPhone. It can disconnect another VPN until the call ends. **Test one tap** sends neither your screen nor your voice anywhere.
+- If Apple's control files are missing, setup downloads them from a community mirror on GitHub, or from jsDelivr if GitHub can't be reached. Both see the download request. The app checks the files and sends identifiers of this iPhone to Apple, which has to approve them.
+- With **Speak replies** on, an English voice is downloaded once from Hugging Face, unless your iPhone is set to Chinese. Then the phone's own voices are used. What is read out isn't sent to anyone.
+
+## During a call
+
+**Your entire screen is shared, including notifications and every app you switch to**, until you stop it.
+
+- **With Skydive**, OpenAI receives the shared screen, your voice and what you write. The sign-in is unofficial and may appear as Codex.
+- **With OpenRouter**, your voice goes to ElevenLabs. Pictures of your screen, your words and the steps taken go to the company that runs the model you picked, while it works on a request. If you talk, a request can go out just before you finish the sentence. All of it passes through OpenRouter. The app asks for model services that don't keep data, unless you change that under Advanced. That doesn't cover speech.
+- iOS Dive has no relay in between. The privacy policies of [OpenAI](https://openai.com/policies/privacy-policy/), [OpenRouter](https://openrouter.ai/privacy) and [ElevenLabs](https://elevenlabs.io/privacy-policy) apply.
+
+## Clipboard
+
+Text your keyboard layout can't type, such as Chinese, is pasted. **That replaces what you had copied**, and the text stays on the clipboard afterwards, where other apps can ask for it. If you use Universal Clipboard, it may reach your other Apple devices. Choose **On-screen keyboard** under Settings → Keyboard to avoid this. The app never reads your clipboard, except when you tap paste for an OpenRouter key.
+
+## On your phone
+
+Reports hold connection states, times and counts. They leave out recordings, screenshots, typed text and names of people or apps. They leave the phone only if you send them. Notification previews can show answers on the Lock Screen. Change that in iPhone Settings.
+
+To remove everything, sign out in Settings, remove the local setup from the menu of **Test one tap**, revoke trust under Developer Mode, delete the VPN in iPhone Settings and delete the app.
+
+Questions: [open an issue](https://github.com/zhikkz/ios-dive/issues/new), without private details.

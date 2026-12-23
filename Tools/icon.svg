@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024">
+  <defs>
+    <linearGradient id="water" x1="0.15" y1="0" x2="0.85" y2="1">
+      <stop offset="0" stop-color="#16246b"/><stop offset="0.55" stop-color="#0f5f9c"/><stop offset="1" stop-color="#12a59a"/>
+    </linearGradient>
+    <linearGradient id="trail" gradientUnits="userSpaceOnUse" x1="330" y1="330" x2="660" y2="600">
+      <stop offset="0" stop-color="#ff8a5c" stop-opacity="0.12"/><stop offset="0.5" stop-color="#ff7a59" stop-opacity="0.75"/><stop offset="1" stop-color="#ff5a5f"/>
+    </linearGradient>
+    <filter id="soft" x="-20%" y="-20%" width="140%" height="150%">
+      <feDropShadow dx="0" dy="26" stdDeviation="30" flood-color="#06123a" flood-opacity="0.35"/>
+    </filter>
+  </defs>
+  <rect width="1024" height="1024" fill="url(#water)"/>
+  <!-- What the owner says -->
+  <path filter="url(#soft)" fill="#fff" d="M352 208 H672 C772 208 844 280 844 380 V548 C844 648 772 720 672 720 H520 L386 838 C368 854 340 841 340 817 V719 C246 713 180 643 180 548 V380 C180 280 252 208 352 208 Z"/>
+  <!-- becomes a swipe that ends in a touch -->
+  <path fill="none" stroke="url(#trail)" stroke-width="64" stroke-linecap="round" d="M318 366 C452 318 520 392 520 464 C520 548 584 592 668 560"/>
+  <circle cx="676" cy="556" r="88" fill="#ff5a5f" fill-opacity="0.2"/>
+  <circle cx="676" cy="556" r="54" fill="#ff5a5f"/>
+</svg>

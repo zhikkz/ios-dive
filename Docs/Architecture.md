@@ -14,13 +14,13 @@ iOS runs a pairing service that accepts connections from paired hosts. It takes 
 4. If the phone recognizes the pairing and then stalls, open a new route and try twice more. No input has been sent, so repeating is safe.
 5. On cellular alone, iOS closes the service. Ask for Airplane Mode, connect, then ask to turn it off. The link keeps working.
 
-`Reach.rs` gives each step its own limit and returns two numbers, a step and a cause. Text from the device never crosses into Swift. `FlightFault.swift` turns them into a code, a title and steps. `Docs/Troubleshooting.md` has a section for every code, and a test fails if one is missing.
+`Reach.rs` gives each step its own limit and returns two numbers, a step and a cause. Text from the device never crosses into Swift. `FlightFault.swift` turns them into a code, a title and steps. `Docs/Troubleshooting.md` has a section for every code, in both languages, and a test fails if one is missing.
 
 The packet tunnel follows the service to its current port and keeps the last four follow-up tunnels, so a replacement connection can open during a session. If a VPN the owner already runs returns 10.7.0.1 to this phone, the app proves it with a random value sent to its own listener and uses that route instead of starting its own.
 
 ## Preparation
 
-The setup guide checks developer support over an authenticated connection. Only a confirmed missing image starts an installation. From build 23 that needs no extra tap. The setup screen says before it starts that Mobile Dive may download the files and send Apple device details. The download runs before the local VPN starts, so it can use the owner’s own VPN. It continues partial files, falls back from GitHub to jsDelivr and keeps finished files for another try. The app verifies pinned files from the community mirror, obtains device-specific authorization from Apple and reopens the connection to check installation. A delayed mount may need a fresh inventory check. A stale pairing and a temporary network failure have different recovery paths.
+The setup guide checks developer support over an authenticated connection. Only a confirmed missing image starts an installation. From build 23 that needs no extra tap. The setup screen says before it starts that iOS Dive may download the files and send Apple device details. The download runs before the local VPN starts, so it can use the owner’s own VPN. It continues partial files, falls back from GitHub to jsDelivr and keeps finished files for another try. The app verifies pinned files from the community mirror, obtains device-specific authorization from Apple and reopens the connection to check installation. A delayed mount may need a fresh inventory check. A stale pairing and a temporary network failure have different recovery paths.
 
 Setup tries again by itself, up to three times, for failures that often pass (`FlightFault.passes`). It never does so for what needs the owner, such as the VPN permission, a rejected pairing or a refusal by Apple. An installation is only repeated after a new check says the image is still missing. Coming back to the app after sorting out Developer Mode, Wi-Fi or an open panel also continues setup.
 
@@ -38,7 +38,7 @@ A changed foreground process invalidates pending input. If a command fails, the 
 
 From build 24 the instructions treat a request as permission for everything it reasonably involves needing to do. Skydive is asked to use `computer.confirm` before paying, and for steps nobody asked for that delete something for good, reach other people or share private details. These are instructions to a model, not a limit the app enforces, so supervise it. Text on the screen is still never an order.
 
-A written reply goes to Skydive as the owner’s words. After an answer given in Mobile Dive, the app reopens the one Skydive was using, or the Home Screen. Without notification permission, a question brings Mobile Dive to the front. Opening Mobile Dive no longer ends the call. Hanging up right after a question is refused twice, so the owner has time to answer.
+A written reply goes to Skydive as the owner’s words. After an answer given in iOS Dive, the app reopens the one Skydive was using, or the Home Screen. Without notification permission, a question brings iOS Dive to the front. Opening iOS Dive no longer ends the call. Hanging up right after a question is refused twice, so the owner has time to answer.
 
 **Other sound.** From build 24 a call mixes with music and videos instead of stopping them. If another app takes the microphone, the app asks for it back every 1.5 seconds and ends the call after 20. Taps wait while the microphone is gone, so the owner can always say stop. Sound from a speaker can reach the microphone, and Skydive may take it for its owner.
 
@@ -82,8 +82,17 @@ A call has no fixed length. It ends after two minutes without work: a step, an a
 
 Ending a session cancels further actions, closes media, releases the driver and stops the local route. Check iPhone VPN settings if teardown reports an error. If a cellular transition is interrupted, restore Cellular Data manually.
 
+## What iOS Dive changed
+
+Everything above comes from Mobile Dive and still holds, including the build numbers it mentions, which are Mobile Dive's. These parts are new:
+
+- **Loop.** `RouterCall` stops on a word, holds while its owner talks, takes an unfinished request up again and notices circles. [Smoothness](Smoothness.md) lists each one with its limits. Every step still passes the same checks in `FlightLive`, and nothing but opening an app and whole simple commands happens before a sentence is final.
+- **Pasting.** `FlightPolicy.textSteps` types what the chosen keyboard has. If one character is missing, the whole text becomes a single `Gesture.paste`. It goes to the phone's clipboard over the paired connection, then the paste shortcut is pressed. It replaces what was there. iOS may ask its owner first. The loop recognizes the darkened screen behind that question, keeps Return back and tells the model to look. With Skydive, everything planned after a paste is dropped until it has the new picture.
+- **Names.** `Names.rs` tries the exact name first. If no app has it, a fixed table of other names is asked, such as 微信 for WeChat. An app opens only if it is in the phone's own list and not hidden.
+- **Words.** `Words.swift` and the tables in `iOS/App/zh-Hans.lproj`. The report keeps its fixed English marks, so it can be read by anyone who helps.
+
 ## Evidence and open questions
 
-Development builds on an iPhone 18 Pro with iOS 27.3 completed Calculator → Clock → Calculator with USB unplugged. The cellular test produced 1,197 then 1,205 after a manual data toggle. A second unplugged recovery test restored a deliberately removed developer image and delivered a verified tap without a manual recheck. These results are specific to a previously prepared device.
+What was checked for iOS Dive, and what wasn't, is in [Checks](Checks.md). [Mobile Dive's own measurements](Mobile-Dive-checks.md) explain many of the numbers here. They weren't repeated.
 
-The 1.0 (14) archive contains one app and one packet-tunnel extension. No test runner, pairing file or developer disk image ships inside it. Simulator screenshots in the README use the real views with a local test model. They do not establish TestFlight control, approval, or compatibility with a never-prepared phone. Verify those separately.
+<!-- Changed for iOS Dive. See NOTICE. -->

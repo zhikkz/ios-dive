@@ -1,4 +1,8 @@
-# Release checks for 1.0 (14)
+# What Mobile Dive measured
+
+This page is by PallavAg, the author of Mobile Dive, and is kept as it was written. It explains many choices in the code. **None of these results was repeated for iOS Dive.** What was checked here is in [Checks](Checks.md). Build numbers and the TestFlight releases below are Mobile Dive's.
+
+## Release checks for 1.0 (14)
 
 - 10 simulator UI tests passed with the isolated service model. They cover the pairing guide, missing support, recovery, preparing, the touch target, sign-in entry, voice presentation and answers. The views run without a live sign-in.
 - 43 startup scenarios passed, including late developer support availability and connection teardown.

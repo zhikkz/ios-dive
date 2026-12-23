@@ -1,3 +1,22 @@
+iOS Dive
+Copyright 2026 iOS Dive contributors
+
+iOS Dive is a modified version of Mobile Dive by PallavAg, licensed under the
+Apache License, Version 2.0, in LICENSE.
+https://github.com/PallavAg/mobile-dive
+It starts from revision cc89a8851815d5796a50597d4c095ae4984865ec. The first
+commit of this repository holds those files unchanged, without the website.
+Files changed since then say so at the top, or are listed by
+git diff 1a3f1e3. The changes add Chinese, pasted text, other names for apps,
+finer gestures and a new loop for calls through OpenRouter. The name, the
+icon and the identifiers are this project's own.
+
+The ideas for the loop come from MiniSkydive by MiG-NJU (Apache License,
+Version 2.0). No code was copied. See Docs/Smoothness.md.
+https://github.com/MiG-NJU/MiniSkydive
+
+The notices of Mobile Dive follow.
+
 Mobile Dive
 Copyright 2026 PallavAg
 
@@ -8,7 +27,6 @@ The modified account, session and audio integration based on
 JuanQuenga/skydive-ios and cell-use retains its Apache 2.0 license.
 See iOS/App/Apache-2.0.txt and the original attribution below.
 For WebRTC and VoiceGlowKit, see the notices bundled under iOS/App.
-Instrument Sans is distributed with Website/public/OFL.txt.
 
 cell-use
 Copyright 2026 Raynan Wuyep and cell-use contributors.

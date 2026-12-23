@@ -1,54 +1,83 @@
-<p align="center"><img src="Website/public/dive.png" alt="" width="86"></p>
-<h1 align="center">Mobile Dive</h1>
-<p align="center">Talk to Skydive and watch it tap, swipe, type and switch apps on your iPhone.</p>
-<p align="center"><a href="https://mobile-dive.web.app/">Website</a> · <a href="https://testflight.apple.com/join/v1aUvTQM">TestFlight</a> · <a href="https://mobile-dive.web.app/#setup">Setup</a> · <a href="Docs/Development.md">Build from source</a></p>
+<p align="center"><img src="iOS/App/Assets.xcassets/LaunchMark.imageset/Art@3x.png" alt="" width="96"></p>
+<h1 align="center">iOS Dive</h1>
+<p align="center">说一句话，看它在你的 iPhone 上点按、滑动、输入、切换 App。支持中文。</p>
+<p align="center"><b>简体中文</b> · <a href="README.en.md">English</a> · <a href="Docs/zh-Hans/Troubleshooting.md">解决问题</a> · <a href="Docs/Development.md">从源码构建</a></p>
 
-<p align="center">
-  <img width="28%" src="Website/public/ready.webp" alt="Mobile Dive ready to start">
-  <img width="28%" src="Website/public/listening.webp" alt="Listening during a session">
-  <img width="28%" src="Website/public/reply.webp" alt="Answer to 83 times 17">
-</p>
+iOS Dive 直接运行在 iPhone 上，不需要电脑中转。它基于 PallavAg 的 [Mobile Dive](https://github.com/PallavAg/mobile-dive)（Apache-2.0）改写，补上了完整的中文支持，并借鉴南京大学 [MiniSkydive](https://github.com/MiG-NJU/MiniSkydive) 的思路，让操作更跟手。
 
-**Starting with 1.0 (14), Mobile Dive runs on the iPhone itself.** If TestFlight still offers build 11, wait for the standalone update. Updating replaces the previous companion. You’ll set up your phone again. [Previous companion source](https://github.com/PallavAg/mobile-dive/tree/eaf5c9b414c2580a1f7b176abfa00a6922f8db22).
+> **当前状态：早期版本，还没有在真机上验证过。** 逻辑部分有离线测试，界面、手势手感和真实通话还需要在 iPhone 上确认。验证过什么、没验证什么，都写在 [Docs/Checks.md](Docs/Checks.md) 里。没有 TestFlight 版本，需要用 Xcode 自己构建。
 
-## First call
+## 和 Mobile Dive 有什么不同
 
-1. Start on trusted Wi-Fi with an unlocked iPhone on iOS 27 or later. Tap **Pair this iPhone**, allow Local Network and approve Mobile Dive in Settings → Privacy & Security → Developer Mode. Restart if prompted. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
-2. Tap **Check connection**. Approve the temporary VPN. If iOS needs Apple’s control files, Mobile Dive downloads 20.5 MB, sends Apple device details to approve them and installs them by itself. Setup tries again on its own when something is only briefly in the way. Use **Test one tap** before signing in.
-3. **Connect ChatGPT** using an account with Skydive access. This is an independent, experimental integration. The sign-in may appear as Codex. Only continue if you recognize and accept the request.
-4. Tap **Start Skydive**, enable the microphone, choose **Share Entire Screen** and dismiss the panel. At Home, say “Open Calculator and multiply 47 by 29.” Then try “Now add ten.” Look for 1,363 and then 1,373.
-5. Answer Skydive’s questions by voice, by replying to its notification or in Mobile Dive. Asking for something covers sending, posting or deleting what you named. It should still ask before paying, and only you can allow that.
-6. Stop with the sharing indicator or return to Mobile Dive and tap **Stop Skydive**. Opening Mobile Dive doesn’t end the call.
+### 中文
 
-To start with one press, choose **Mobile Dive → Start a Call** as the Shortcut in Settings → Action Button. Press it again to end the call.
+| | Mobile Dive | iOS Dive |
+|---|---|---|
+| 界面 | 只有英文 | 简体中文和英文，跟随系统语言，包括错误说明、通知和快捷指令 |
+| 不经过模型的指令 | “Open Maps”“Go home” | 另外支持“打开微信”“返回”“回到桌面”“往下滑一下”，简体、繁体和语气词都能识别 |
+| 边说边打开 App | “In Safari, look up…” | “打开微信给妈妈发……”，话没说完微信就已经打开 |
+| 输入中文 | 只能一个个点屏幕键盘 | 整段粘贴，包括中文、表情和中英混排 |
+| App 名称 | 只认手机上显示的名称 | 系统显示英文名时，说“微信”“设置”“备忘录”也能找到 |
+| 朗读回答 | 可能用粤语声音念普通话 | 按你的地区选择普通话、台湾国语或粤语声音 |
+| 回声判断 | 按空格分词，中文基本失效 | 按相邻两个字判断，不会把自己的朗读当成你的新指令 |
 
-**OpenAI receives the shared display, including notifications, and your voice.** Calls use your Skydive allowance. Stay present, supervise actions and stop before opening anything sensitive. [Privacy](https://mobile-dive.web.app/privacy) · [Security](SECURITY.md)
+### 更丝滑
 
-**Without a ChatGPT plan** (experimental), tap **Use OpenRouter instead** and pick your own models under Settings → Your AI. ElevenLabs then hears you, and the maker of your model sees the screen while it works. You pay OpenRouter for what you use.
+以下思路来自 MiniSkydive，在 iPhone 上重新实现。除了手势，它们都用在 **OpenRouter 自选组合**里，因为 Skydive 自己掌握听和想的节奏。
 
-### When something goes wrong
+- **说“停”就停。** 刚听到“停”“等一下”“别动”就立即停手，不等整句识别完，也不问模型。如果后面接着说的是“停车场在哪”，就当成新的请求。
+- **“嗯”“好的”不会打断它。** 你在它干活时随口应一声，它会继续做。它问了问题时，“好的”才算回答。
+- **你一开口，它先等一等。** 下一步操作会暂停，直到你说完，最多等 6 秒。如果这句话其实是对别人说的，它会接着做刚才的事。
+- **更早开始想。** 识别文字稳定、周围也安静下来后，就提前请求模型。在你真正说完之前，不会碰手机。
+- **不原地打转。** 连续三次点按没有反应，或在两三个页面之间来回，就告诉模型换个办法，并让它多想一层。点空时，下一张截图会用红色十字标出刚才点在哪里。
+- **记得做到哪一步。** 被你打断时，已经做完的步骤会记下来，避免重复发送或重复下单。
+- **手势更细腻。** 触点间隔从 16 毫秒缩短到 8 毫秒，竖向滑动按最小加加速度曲线起步和停下，总时长不变。发送变慢时会跳过过期的触点，不会越拖越久。
 
-Every problem shows a code such as **MD-31**, what happened and numbered steps to fix it. Tap **Details** to copy a private report. The [troubleshooting guide](Docs/Troubleshooting.md) has the same codes with more background, and explains how to [keep your own VPN connected](Docs/Troubleshooting.md#keep-your-own-vpn).
+每一项的做法和参数见 [Docs/Smoothness.md](Docs/Smoothness.md)。
 
-### Answers and connection issues
+## 开始使用
 
-Turn on **Speak replies** to hear answers. The voice downloads once (28 MB, from Hugging Face) and then runs on your iPhone. The microphone stays open while it talks. If Skydive reacts to its own voice, turn off **Listen while speaking** in Settings or use headphones.
+需要：iOS 27 或更高版本的 iPhone、装有 Xcode 27.3 的 Mac，以及支持 Network Extension 的开发者团队（免费账户不行）。[构建步骤](Docs/Development.md)
 
-Allow optional notifications to see answers and problems while using another app. Check your iOS preview settings first. If control is lost, the app reconnects silently and pauses touch input only while it replaces the connection. Screen and voice sharing continue until you stop them or the session ends.
+1. 在可信的 Wi-Fi 下打开 App，轻点**配对这台 iPhone**，允许访问本地网络，再到“设置 → 隐私与安全性 → 开发者模式”中批准 iOS Dive。[没有“开发者模式”？](Docs/zh-Hans/Troubleshooting.md#no-developer-mode)
+2. 轻点**检查连接**，同意临时 VPN。iOS 需要时，App 会下载 20.5 MB 的 Apple 控制文件，并把设备信息发送给 Apple 以获得授权。登录前可以先**测试一次轻点**。
+3. 连接 AI，二选一：
+   - **连接 ChatGPT**：使用 OpenAI 的 Skydive，需要账户有 Skydive 权限。这是非官方的实验性接入，登录页可能显示为 Codex。
+   - **改用 OpenRouter**：自己选择听写和操作用的模型，按用量付费。**上面大部分“更丝滑”的改动在这里生效，推荐中文用户使用。**
+4. 开始通话，选择**共享整个屏幕**。然后说“打开计算器，算 47 乘以 29”。
+5. 随时说“停”让它停手。结束通话可以说“挂断电话”、停止屏幕共享，或回到 App 结束。
 
-## How it works
+### 输入中文
 
-ScreenCaptureKit captures the screen and microphone. WebRTC connects directly to OpenAI. A temporary local VPN lets the app reach the same phone’s paired developer services. Mobile Dive follows which app is in front while it works and drops actions meant for a previous one. It does not classify page content or filter actions by label. There’s no desktop relay or separate automation app.
+系统语言是中文时，默认用粘贴输入文字。有两点需要知道：
 
-- **Setup** requires Developer Mode. If it’s missing, waiting to pair in Mobile Dive may make it appear, and pairing with Xcode once is the known way. Recovery worked on a previously prepared phone. First use on a never-paired phone is unverified.
-- **Cellular** needs Airplane Mode for a moment when a session starts, because iOS opens controls only on Wi-Fi or offline. The session keeps working after cellular returns.
-- **VPNs** run one at a time on iOS. Mobile Dive uses yours if it can return `10.7.0.1` to this iPhone. Otherwise the local VPN replaces it until the session ends.
-- **Controls** work in unlocked portrait mode. On iPhone Duo they’re meant to follow whichever screen is lit, open or closed. That is new and not yet confirmed on a real Duo. A call ends after 2 minutes without a request. Ambiguous names, iOS restrictions and Skydive refusals can prevent individual actions.
+- **会替换你拷贝过的内容。**
+- iOS 可能会询问是否允许粘贴。它会自己去点“允许粘贴”。如果总是询问，可以看看“设置 → App → 对应的 App”里有没有“从其他 App 粘贴”，改为“允许”。
 
-### Typing in other languages
+如果 App 不接受粘贴，可以在**设置 → 键盘**里改用**屏幕键盘**，逐个点按看到的按键，速度会慢一些。
 
-Mobile Dive types on a US keyboard. If your iPhone uses another one, choose it in **Settings → Keyboard**. There are 115, checked against the layouts in iOS 27.2 but not yet on a real iPhone. For Chinese, Japanese, Korean or anything else, choose **On-screen keyboard**, which taps the keys it sees.
+## 安全和隐私
 
-[Architecture and device tests](Docs/Architecture.md) · [Contributing](CONTRIBUTING.md) · [Apache 2.0](LICENSE) · [Licenses and credits](NOTICE)
+- **共享的整个屏幕（包括通知）和你的声音会发送给你选择的 AI 服务。** 请全程看着它操作，涉及密码、付款或私密内容前先停止共享。
+- 付款前它应该先问你，而且只有你能点“允许”。但这是给模型的要求，不是 App 能强制保证的限制，请留意它的每一步。
+- 只能用在你自己的、已解锁的 iPhone 上。
 
-Independent project by PallavAg. Unaffiliated with Apple or OpenAI.
+详见[隐私说明](Docs/zh-Hans/Privacy.md)和[安全](SECURITY.md)。
+
+## 遇到问题
+
+每个问题都有编号，例如 **MD-31**，并附带解决步骤。在[中文指南](Docs/zh-Hans/Troubleshooting.md)里可以按编号查找。
+
+## 参与开发
+
+`make linux` 不需要 Mac，约一分钟跑完全部逻辑测试。`make test` 在 Mac 上运行完整的离线测试。改了界面文字后运行 `python3 Tools/strings-check.py`，它会指出漏掉的翻译。
+
+[架构](Docs/Architecture.md) · [开发](Docs/Development.md) · [贡献](CONTRIBUTING.md)
+
+## 致谢和许可
+
+采用 [Apache-2.0](LICENSE) 许可。绝大部分代码来自 PallavAg 的 Mobile Dive，操作循环的思路来自 MiniSkydive（没有复制它的代码）。完整的来源和许可见 [NOTICE](NOTICE)。
+
+本项目是独立项目，与 Apple、OpenAI、OpenRouter、Mobile Dive 和 MiniSkydive 均无隶属关系。
+
+<!-- Changed for iOS Dive. See NOTICE. -->

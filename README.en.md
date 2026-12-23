@@ -1,0 +1,42 @@
+<p align="center"><img src="iOS/App/Assets.xcassets/LaunchMark.imageset/Art@3x.png" alt="" width="96"></p>
+<h1 align="center">iOS Dive</h1>
+<p align="center">Say what you need and watch it tap, swipe, type and switch apps on your iPhone. In Chinese and English.</p>
+<p align="center"><a href="README.md">简体中文</a> · <b>English</b> · <a href="Docs/Troubleshooting.md">Fix a problem</a> · <a href="Docs/Development.md">Build from source</a></p>
+
+iOS Dive runs on the iPhone itself, without a computer in between. It is a modified version of [Mobile Dive](https://github.com/PallavAg/mobile-dive) by PallavAg (Apache-2.0). It adds Chinese throughout, and borrows ideas from [MiniSkydive](https://github.com/MiG-NJU/MiniSkydive) by Nanjing University to feel quicker and calmer.
+
+> **Early version, not yet tried on a real iPhone.** The logic has offline tests. The interface, the feel of the gestures and live calls still need a phone. [Checks](Docs/Checks.md) lists what was and wasn't verified. There is no TestFlight release, so you build it with Xcode.
+
+## What is different from Mobile Dive
+
+**Chinese.** The whole interface, faults, notifications and shortcuts. Instant commands such as 打开微信, 返回 and 往下滑一下 in either script. Apps open while you are still saying 打开微信给妈妈发…. Chinese, emoji and mixed text are pasted in one piece. Apps are found by their Chinese name even if the phone shows an English one. Replies are read in the right Chinese voice, and the app no longer takes them for a new request.
+
+**Smoother.** Except for the gestures, these apply to **your own mix through OpenRouter**, since Skydive decides its own pace.
+
+- **Stop means stop.** The first sound of “stop”, “wait” or 停 ends the work at once, without a model. If it turns out to be 停车场在哪 (where is the car park), it is a new request.
+- **“Mhm” doesn't interrupt.** Small sounds and “okay” leave the work alone, unless it had asked you something.
+- **It waits while you talk.** The next step holds until you finish, for up to six seconds. If your words were for somebody else, it goes on where it left off.
+- **It starts thinking earlier.** Once the recognized words rest and the room is quiet, a request goes out. Nothing touches the phone before you have really finished.
+- **It doesn't go in circles.** Three taps without effect, or the same two or three pages over and over, and the model is told to try another way and thinks one level harder. A tap that changed nothing is marked with a red cross in the next picture.
+- **It remembers what was done.** Steps finished before you interrupted are noted, so nothing should be sent or bought twice.
+- **Finer gestures.** Touch points every 8 ms instead of 16. Scrolls start and stop on a minimum-jerk curve and take no longer than before. On a slow link, late points are skipped instead of adding up.
+
+How each one works: [Smoothness](Docs/Smoothness.md).
+
+## First call
+
+You need an iPhone with iOS 27 or later, a Mac with Xcode 27.3 and a developer team that supports Network Extensions. [Build it](Docs/Development.md), then:
+
+1. On trusted Wi-Fi tap **Pair this iPhone**, allow Local Network and approve iOS Dive in Settings → Privacy & Security → Developer Mode. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
+2. Tap **Check connection** and approve the temporary VPN. If iOS needs Apple's control files, the app downloads 20.5 MB and sends Apple device details to approve them. Try **Test one tap** before signing in.
+3. Choose an AI. **Connect ChatGPT** uses Skydive by OpenAI and needs an account with access. This is unofficial and experimental, and the sign-in may appear as Codex. **Use OpenRouter instead** lets you pick your own models and pay for what you use. Most of the smoothness above is there.
+4. Start a call and choose **Share Entire Screen**. Say “Open Calculator and multiply 47 by 29.”
+5. Say “stop” at any time. To end the call, say goodbye, stop sharing or return to the app.
+
+**Typing.** iOS Dive types on a US keyboard, or on the one you choose under Settings → Keyboard. What that keyboard doesn't have is pasted, which **replaces what you copied**, and iOS may ask first. Choose **Chinese** if a Chinese keyboard is active, or **On-screen keyboard** to tap the keys instead.
+
+**Your whole shared screen, including notifications, and your voice go to the AI service you choose.** Stay present, and stop sharing before anything sensitive. [Privacy](Docs/Privacy.md) · [Security](SECURITY.md)
+
+## Credits
+
+[Apache 2.0](LICENSE). Nearly all of the code is Mobile Dive by PallavAg. The ideas for the loop come from MiniSkydive, without copying its code. [NOTICE](NOTICE) has every source and license. Independent project, unaffiliated with Apple, OpenAI, OpenRouter, Mobile Dive or MiniSkydive.
