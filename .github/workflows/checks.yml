@@ -59,16 +59,17 @@ jobs:
           plutil -lint "$app"/zh-Hans.lproj/*.strings
       - name: Chinese screens
         run: |
-          # A Mac may have several versions of iOS 27. Not each knows every iPhone.
+          # A Mac may have several versions of iOS 27, some only for one iPhone.
+          # An iPhone Duo has two screens, so a still would have to name one.
           read -r device runtime < <(xcrun simctl list runtimes --json | python3 -c '
           import json, sys
           found = []
           for each in json.load(sys.stdin)["runtimes"]:
               if each["isAvailable"] and ".iOS-27-" in each["identifier"]:
-                  phones = [d["identifier"] for d in each["supportedDeviceTypes"] if ".iPhone-" in d["identifier"]]
-                  wanted = [d for d in phones if d.endswith(".iPhone-18-Pro")] or phones[-1:]
-                  found += [([int(n) for n in each["version"].split(".")], d, each["identifier"]) for d in wanted]
-          print(*max(found)[1:])')
+                  for phone in (d["identifier"] for d in each["supportedDeviceTypes"]):
+                      if ".iPhone-" in phone and "Duo" not in phone:
+                          found.append((phone.endswith(".iPhone-18-Pro"), [int(n) for n in each["version"].split(".")], phone, each["identifier"]))
+          print(*max(found)[2:])')
           echo "$device with $runtime"
           FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
             bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-31 report
