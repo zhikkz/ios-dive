@@ -46,6 +46,28 @@ import Foundation
         }
         precondition(SpeechCue.echo("cancel the timer", of: english) == .none && SpeechCue.ends("要发给张三还是李四？", with: "还是李四") && !SpeechCue.ends("要发给张三还是李四？", with: "发给张三"))
         for own in ["打开微博", "发给李四吧", "不是这家，换一家", "帮我查一下明天的天气然后告诉妈妈", String(repeating: "万", count: 30)] { precondition(SpeechCue.echo(own, of: "已经打开微信，发给张三了，附近有三家餐厅。") == .none, own) }
+        // The same words written another way.
+        for (heard, reply) in [("电量还剩百分之二十，要打开低电量模式吗", "电量还剩 20%，要打开低电量模式吗？"), ("电量还剩百分之二十", "电量还剩 25%，要打开低电量模式吗？"), ("比昨天便宜了百分之二十五", "比昨天便宜了 25%。"), ("最高气温二十八摄氏度", "最高气温 28°C，多云。"),
+                               ("十六点四十八分到南京南", "高铁 16:48 到南京南。"), ("耳机现在卖一千六百九十九元", "耳机现在卖 ¥1,699。"), ("一共一千二百万人", "一共 1200 万人。"), ("your alarm is set for 6:45 a.m. tomorrow", "Your alarm is set for 6:45 AM tomorrow."), ("Wi-Fi 已经连上了", "WiFi 已经连上了。"), ("我已经帮你连上 Wi-Fi", "我已经帮你连上 WiFi 了。"), ("九点三十分开会", "9:30 开会。"), ("这副耳机卖一百九十九元", "这副耳机卖 ¥199。")] {
+            precondition(SpeechCue.echo(heard, of: reply) == .whole, "\(heard) \(SpeechCue.echo(heard, of: reply))")
+        }
+        // Another number, day or person in a long sentence corrects it.
+        for (heard, reply) in [("下午三点和设计组对稿", "今天有 5 个日程：9:00 产品例会，下午 2 点和设计组对稿。"), ("把闹钟定在后天早上七点", "已经把闹钟定在明天早上七点。"), ("把闹钟定在明天晚上七点", "已经把闹钟定在明天早上七点。"), ("取消今天下午四点的会议", "已经取消了今天下午 3 点的会议。"),
+                               ("book a table for two at Nopa tomorrow at 8 PM", "I've booked a table for two at Nopa tomorrow at 7 PM.")] {
+            let found = SpeechCue.echo(heard, of: reply)
+            if case .mixed(_, alone: false) = found { continue }
+            precondition(found == .changed, "\(heard) \(found)")
+        }
+        // One sign at either end is enough.
+        for (heard, reply) in [("后天早上七点半叫你起床", "好的，明天早上 7:30 叫你起床。"), ("把声音调到最小", "已经把声音调到最大。")] { precondition(SpeechCue.echo(heard, of: reply) == .changed, "\(heard) \(SpeechCue.echo(heard, of: reply))") }
+        // 别发给张三 isn't 别, and 好的 in front of more isn't all of the answer.
+        let choice = "找到两个联系人，要把这条消息发给张三还是李四？"
+        for no in ["别发给张三", "先别发给张三", "不要发给张三"] { precondition(SpeechCue.echo(no, of: choice) == .mixed(no, alone: true) && !SpeechCue.stops(no), "\(no) \(SpeechCue.echo(no, of: choice))") }
+        precondition(SpeechCue.echo("好的发给张三", of: choice) == .mixed("好的", alone: false) && SpeechCue.echo("don't send the photo to Anna", of: "I'll send the photo to Anna and Tom.") == .mixed("don't send the photo to Anna", alone: true))
+        // Compared on the main thread, with every new word.
+        let long = String(repeating: "明天白天多云，最高气温二十三度，傍晚可能有小雨。", count: 90), began = Date()
+        for _ in 0..<5 { _ = SpeechCue.echo(String(long.prefix(150)), of: long) }
+        precondition(Date().timeIntervalSince(began) < 2)
         for yes in ["允许", "确认付款", "好的，付吧", "嗯，同意", "Allow", "go ahead", "Yes please"] { precondition(SpeechCue.agrees(yes), yes) }
         for no in ["不允许", "不行", "取消", "换一个再付", "付款方式", "no", "嗯"] { precondition(!SpeechCue.agrees(no), no) }
         precondition(SpeechCue.units("用 QQ音乐 don't 二十五 7:30 七点半 twenty five 一二三") == ["用", "qq", "音", "乐", "dont", "25", "7", "30", "7", "点", "30", "25", "123"] && SpeechCue.telling("放一首歌") && !SpeechCue.telling("放歌"))

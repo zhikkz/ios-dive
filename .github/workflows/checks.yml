@@ -59,8 +59,18 @@ jobs:
           plutil -lint "$app"/zh-Hans.lproj/*.strings
       - name: Chinese screens
         run: |
-          runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-27-" in r["identifier"]][-1])')
-          FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
+          # A Mac may have several versions of iOS 27. Not each knows every iPhone.
+          read -r device runtime < <(xcrun simctl list runtimes --json | python3 -c '
+          import json, sys
+          found = []
+          for each in json.load(sys.stdin)["runtimes"]:
+              if each["isAvailable"] and ".iOS-27-" in each["identifier"]:
+                  phones = [d["identifier"] for d in each["supportedDeviceTypes"] if ".iPhone-" in d["identifier"]]
+                  wanted = [d for d in phones if d.endswith(".iPhone-18-Pro")] or phones[-1:]
+                  found += [([int(n) for n in each["version"].split(".")], d, each["identifier"]) for d in wanted]
+          print(*max(found)[1:])')
+          echo "$device with $runtime"
+          FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
             bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-31 report
       - if: always()
         uses: actions/upload-artifact@v4
