@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import AVFAudio
 import Foundation
 import NaturalLanguage
@@ -129,18 +130,22 @@ import NaturalLanguage
         until = max(until, now) + Double(sound.count) / Self.sound.sampleRate
     }
 
-    /// Such as "en". A few words aren't enough to tell, so those are the owner's.
+    /// Such as "en". A few words aren't enough to tell, so those are the owner's,
+    /// unless their script says it. An English voice skips Chinese altogether.
     private static func language(of text: String) -> String {
-        let home = Locale.preferredLanguages.first ?? "en-US"
+        let home = HomeLanguage.first
+        if SpeechCue.chinese(text), !text.unicodeScalars.contains(where: { (0x3040...0x30FF).contains($0.value) }), !home.hasPrefix("ja") { return "zh" }
+        if HomeLanguage.chinese, text.count < 12 { return "en" }
         let guess = text.count < 12 ? nil : NLLanguageRecognizer.dominantLanguage(for: text)?.rawValue
         return String((guess ?? home).prefix { $0 != "-" })
     }
     /// The best voice of the phone's own for a language.
     private func voice(for language: String) -> AVSpeechSynthesisVoice? {
         if let known = voices[language] { return known }
-        let home = Locale.preferredLanguages.first ?? "en-US"
+        // "zh" has a voice for Mandarin and one for Cantonese. Only one is right.
+        let home = language == "zh" ? SpeechCue.dialect(for: HomeLanguage.first) : HomeLanguage.first
         let found = AVSpeechSynthesisVoice.speechVoices().filter {
-            $0.language.prefix { $0 != "-" } == language && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
+            (language == "zh" ? $0.language == home : $0.language.prefix { $0 != "-" } == language) && !$0.voiceTraits.contains(.isNoveltyVoice) && !$0.voiceTraits.contains(.isPersonalVoice)
         }
         let local = found.contains { $0.language == home } ? home : found.first?.language
         let better = found.filter { $0.quality != .default }

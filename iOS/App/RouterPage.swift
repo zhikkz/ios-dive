@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 import UIKit
 
@@ -37,7 +38,7 @@ struct RouterPage: View {
     }
     private func add() {
         guard let key = UIPasteboard.general.string?.trimmingCharacters(in: .whitespacesAndNewlines), key.hasPrefix("sk-or-") else {
-            trouble = "Copy a key from openrouter.ai first. It starts with sk-or-."
+            trouble = L("Copy a key from openrouter.ai first. It starts with sk-or-.")
             return
         }
         checking = true

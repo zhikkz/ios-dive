@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 import SwiftUI
 import Security
@@ -89,13 +90,13 @@ final class TestRun:@unchecked Sendable {
     }
     func pair(){
         guard !busy, !pairing else {return}
-        hit=false;fault=nil;pairing=true;title="Preparing";info="Allow Local Network if asked."
+        hit=false;fault=nil;pairing=true;title=L("Preparing");info=L("Allow Local Network if asked.")
         let request=SelfPair()
         pending=request
         events=[];mark("pair-started")
         request.onPublished={ [weak self] in
-            self?.title="Choose Mobile Dive"
-            self?.info="Open Settings → Privacy & Security → Developer Mode. Choose Mobile Dive, approve the pairing and come back. If Developer Mode isn’t there yet, wait 10 seconds and reopen Settings."
+            self?.title=L("Choose iOS Dive")
+            self?.info=L("Open Settings → Privacy & Security → Developer Mode. Choose iOS Dive, approve the pairing and come back. If Developer Mode isn’t there yet, wait 10 seconds and reopen Settings.")
             self?.mark("advertised")
         }
         request.start { [weak self] result in
@@ -103,7 +104,7 @@ final class TestRun:@unchecked Sendable {
             self.pending=nil;self.pairing=false
             do {
                 try PairStore.save(result.get())
-                self.paired=true;self.repairSuggested=false;self.pairingRevision &+= 1; self.title="Paired";self.info=""
+                self.paired=true;self.repairSuggested=false;self.pairingRevision &+= 1; self.title=L("Paired");self.info=""
                 self.mark("paired")
             } catch is CancellationError {
                 self.title="";self.info=""
@@ -130,7 +131,7 @@ final class TestRun:@unchecked Sendable {
             defer {busy=false}
             do {
                 try await tunnel.remove();try PairStore.clear()
-                paired=false;repairSuggested=false;hit=false;title="Pairing removed";info="Remove Mobile Dive in Developer Mode to revoke the iOS pairing too."
+                paired=false;repairSuggested=false;hit=false;title=L("Pairing removed");info=L("Remove iOS Dive in Developer Mode to revoke the iOS pairing too.")
                 mark("removed")
             } catch {fail((error as? FlightFault) ?? .vpnStop)}
         }
@@ -169,10 +170,10 @@ final class TestRun:@unchecked Sendable {
     }
     func test(){
         guard !busy,!pairing,paired,center() != nil else {
-            if !busy && !pairing {title="Show the target";info="Leave the blue target visible and try again."}
+            if !busy && !pairing {title=L("Show the target");info=L("Leave the blue target visible and try again.")}
             return
         }
-        busy=true;hit=false;touched=false;armed=false;fault=nil;title="Preparing";info="Stay in Mobile Dive."
+        busy=true;hit=false;touched=false;armed=false;fault=nil;title=L("Preparing");info=L("Stay in iOS Dive.")
         events=[]
         mark("test-requested")
         task=Task { [self] in
@@ -184,7 +185,7 @@ final class TestRun:@unchecked Sendable {
                 waitActive:{try await self.waitActive($0)},
                 say:{self.info=$0},
                 renewed:{self.tunnel=$0;self.run=$1}))
-            var result="Test stopped",detail="Keep Mobile Dive visible and try again."
+            var result=L("Test stopped"),detail=L("Keep iOS Dive visible and try again.")
             var routeStarted=false,problem:FlightFault?
             do {
                 let pairing=try PairStore.read()
@@ -193,14 +194,14 @@ final class TestRun:@unchecked Sendable {
                 mark("route-active")
                 try await waitActive(4)
                 guard center() != nil else {throw FlightFault.panelOpen}
-                run=connector.driver;title="Connecting";info="Keep the phone upright."
+                run=connector.driver;title=L("Connecting");info=L("Keep the phone upright.")
                 try await connector.open(pairing)
                 let connection=connector.driver
                 if let pose=await connection.readPose(),pose.folds {path.fact("Screens",pose.note)}
                 try Task.checkCancellation()
                 repairSuggested=false
                 mark("paired-service-ready")
-                title="Testing";info="Don’t touch the target."
+                title=L("Testing");info=L("Don’t touch the target.")
                 try await Task.sleep(for:.milliseconds(450))
                 guard let point=center() else {throw FlightFault.panelOpen}
                 expected=point;issued=now;armed=true
@@ -221,19 +222,19 @@ final class TestRun:@unchecked Sendable {
                 guard center()==point else {throw FlightFault.panelOpen}
                 if receipt.verified(touched:touched,elapsed:now-issued) {
                     hit=true
-                    result="Touch verified";detail="One tap landed on the target."
+                    result=L("Touch verified");detail=L("One tap landed on the target.")
                     mark("passed")
                 } else {
-                    result=touched ? "Touch detected":"No verified tap"
-                    if touched {detail="The button responded without a timely confirmation. No retry."}
-                    else if receipt == .accepted {detail="iOS accepted the tap, but the button didn’t receive it. Close anything covering the target and test again."}
+                    result=touched ? L("Touch detected"):L("No verified tap")
+                    if touched {detail=L("The button responded without a timely confirmation. No retry.")}
+                    else if receipt == .accepted {detail=L("iOS accepted the tap, but the button didn’t receive it. Close anything covering the target and test again.")}
                     else {
                         // The link works, so an unsent tap points at missing
                         // or half-started developer support.
                         let support=await connection.support()
                         path.mark("support-\(support)")
                         if support == .developerDisabled {problem = .developerMode}
-                        detail="Controls connected, but iOS didn’t confirm a tap. Go back and choose Check connection to finish setup."
+                        detail=L("Controls connected, but iOS didn’t confirm a tap. Go back and choose Check connection to finish setup.")
                     }
                     mark("no-confirmation")
                 }
@@ -247,7 +248,7 @@ final class TestRun:@unchecked Sendable {
             path.mark(off ? "closed":"vpn-check")
             if !off {problem = .vpnStop}
             if let problem {fail(problem,path:path)}
-            else {title=result;info=detail+(routeStarted && !connector.route.shared ? " Local VPN off.":"")}
+            else {title=result;info=detail+(routeStarted && !connector.route.shared ? L(" Local VPN off."):"")}
             path.close()
             busy=false;task=nil
         }

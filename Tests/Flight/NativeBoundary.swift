@@ -1,6 +1,7 @@
+// Changed for iOS Dive. See NOTICE.
 // Offline host only. The test builds this with the real TestRun implementation.
 // No native framework, developer connection, pairing or actual input is used.
-#if !os(macOS)
+#if !os(macOS) && !os(Linux)
 #error("This test double must never ship on a phone")
 #endif
 import Foundation

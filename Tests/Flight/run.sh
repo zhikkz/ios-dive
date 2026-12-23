@@ -1,8 +1,10 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Full, interaction-driven suite: bash Tests/Flight/run.sh
 # Fast stills: bash Tests/Flight/run.sh --preview guest ready paired listening reply
+# In Chinese: FLIGHT_SIM_LANGUAGE=zh-Hans bash Tests/Flight/run.sh --preview guest ready
 mode=tests
 if [[ "${1:-}" == "--preview" ]]; then
     mode=preview
@@ -30,11 +32,11 @@ echo "Flight UI logs and screenshots in $d"
 # account client, WebRTC, developer services or the native input library.
 mkdir "$d/App" "$d/Checks"
 cp Tests/Flight/Check.swift "$d/Checks/"
-cp iOS/App/{App,Brain,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
+cp iOS/App/{Words,App,Brain,RouterSetup,RouterModels,YourAIPage,AdvancedPage,RouterPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
 cp iOS/App/{TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
-cp -R iOS/App/Assets.xcassets "$d/App/"
+cp -R iOS/App/Assets.xcassets iOS/App/*.lproj "$d/App/"
 python3 - "$d" <<'PY'
 import sys,pathlib
 p=pathlib.Path(sys.argv[1])
@@ -105,7 +107,7 @@ for runtime,devices in json.load(sys.stdin)["devices"].items():
 sys.exit("FLIGHT_SIM_ID must identify a booted iOS 27 iPhone simulator")' "$sim"
     echo "Reusing supplied simulator $sim"
 else
-    sim=$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" com.apple.CoreSimulator.SimRuntime.iOS-27-2)
+    sim=$(xcrun simctl create 'Flight isolated touch check' "${FLIGHT_SIM_DEVICE:-com.apple.CoreSimulator.SimDeviceType.iPhone-18-Pro}" "${FLIGHT_SIM_RUNTIME:-com.apple.CoreSimulator.SimRuntime.iOS-27-2}")
     cleanupFlightSim(){
         xcrun simctl shutdown "$sim" >/dev/null 2>&1 || true
         xcrun simctl delete "$sim" || true
@@ -140,6 +142,7 @@ if [[ "$mode" == preview ]]; then
             report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
             *) args+=(--test-paired --test-signed-in) ;;
         esac
+        if [[ -n "${FLIGHT_SIM_LANGUAGE:-}" ]]; then args+=(-AppleLanguages "($FLIGHT_SIM_LANGUAGE)"); fi
         xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
         sleep "${FLIGHT_PREVIEW_PAUSE:-2}"
         xcrun simctl io "$sim" screenshot "$d/screenshots/$state.png" > /dev/null

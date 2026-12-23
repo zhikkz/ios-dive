@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 
 @main struct FlightApp: App {
@@ -34,7 +35,7 @@ private struct TouchPad: UIViewRepresentable {
         let view = FlightTarget()
         view.backgroundColor = .clear
         view.isAccessibilityElement = true
-        view.accessibilityLabel = "Local touch target"
+        view.accessibilityLabel = L("Local touch target")
         view.accessibilityTraits = .image
         view.model = model
         model.target = view
@@ -42,7 +43,7 @@ private struct TouchPad: UIViewRepresentable {
     }
     func updateUIView(_ view: FlightTarget, context: Context) {
         model.target = view
-        view.accessibilityValue = model.hit ? "Touch received" : "Waiting"
+        view.accessibilityValue = model.hit ? L("Touch received") : L("Waiting")
     }
 }
 
@@ -68,15 +69,15 @@ struct FlightView: View {
                     VStack(spacing: 12) {
                         Text(
                             model.title.isEmpty
-                                ? (model.paired ? "Ready for a tap" : "Pair this iPhone") : model.title
+                                ? (model.paired ? L("Ready for a tap") : L("Pair this iPhone")) : model.title
                         )
                         .font(.title.bold()).tracking(-0.75)
                         .accessibilityAddTraits(.isHeader)
                         Text(
                             model.info.isEmpty
                                 ? (model.paired
-                                    ? "Keep your hands off the blue target. Mobile Dive will tap it for you."
-                                    : "Pair this iPhone to try one tap here.") : model.info
+                                    ? L("Keep your hands off the blue target. iOS Dive will tap it for you.")
+                                    : L("Pair this iPhone to try one tap here.")) : model.info
                         )
                         .font(.body).foregroundStyle(FlightPalette.detail).lineSpacing(2)
                         .fixedSize(horizontal: false, vertical: true)

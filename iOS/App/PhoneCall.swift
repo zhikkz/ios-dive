@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// Takes the shared microphone: 48 kHz mono Int16.
@@ -6,7 +7,6 @@ protocol VoiceInput: AnyObject {
     var deliveredFrames: UInt { get }
     var droppedFrames: UInt { get }
 }
-extension SoloAudio: VoiceInput {}
 
 /// Whoever is on the other end of a call. FlightLive owns the phone and the
 /// sharing, and decides whether a step reaches the screen. A call only asks.
@@ -35,6 +35,8 @@ extension SoloAudio: VoiceInput {}
     var onError: ((FlightFault?) -> Void)? { get set }
     var onHangup: (() -> Void)? { get set }
     var onTrouble: ((String) -> Void)? { get set }
+    /// The owner is saying something, so a reply that is being read out can stop.
+    var onTalk: (() -> Void)? { get set }
 
     /// Returns when the call is over. `earlier` is set when it is dialled again.
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws
@@ -52,8 +54,4 @@ extension SoloAudio: VoiceInput {}
 }
 extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
-}
-extension PhoneSession: PhoneCall {
-    var voice: any VoiceInput { input }
-    var clear: (() -> Bool)? { get { nil } set {} }
 }

@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import AVFAudio
 import SwiftUI
 import UIKit
@@ -204,7 +205,7 @@ struct LiveView: View {
             Spacer(minLength: 4)
             HStack(spacing: 5) {
                 FlightPointer().fill(FlightPalette.ink).frame(width: 20, height: 20).accessibilityHidden(true)
-                Text("Mobile Dive").font(.title3.weight(.bold)).tracking(-0.65)
+                Text("iOS Dive").font(.title3.weight(.bold)).tracking(-0.65)
                     .lineLimit(1).minimumScaleFactor(0.72).accessibilityAddTraits(.isHeader)
             }.padding(.trailing, 5)
             Spacer(minLength: 4)
@@ -234,7 +235,7 @@ struct LiveView: View {
         }
         .buttonStyle(.plain).glassEffect(.regular.interactive(), in: Circle())
         .disabled(!idle).opacity(idle ? 1 : 0).accessibilityHidden(!idle)
-        .accessibilityLabel(panel.rawValue)
+        .accessibilityLabel(L(panel.rawValue))
         .accessibilityIdentifier(panel == .settings ? "flight.settings" : "flight.help")
     }
     private var orb: some View {
@@ -262,44 +263,44 @@ struct LiveView: View {
 
     private var headline: String {
         if setup.pairing || setup.busy { return setup.title }
-        if model.signingIn { return "Finish signing in" }
+        if model.signingIn { return L("Finish signing in") }
         switch model.phase {
         case .idle:
             if interrupted, let fault = model.fault { return fault.title }
-            if !setup.paired { return setup.title.isEmpty ? "Your iPhone, by voice" : setup.title }
-            if model.checked { return "Controls verified" }
-            if shouldCheck { return "Check iPhone controls" }
-            if !model.signedIn { return "Connect your account" }
-            if micDenied { return "Microphone is off" }
-            return "Ready when you are"
-        case .waking, .connecting: return model.checking ? "Checking controls" : "Warming up"
-        case .sharing: return "Share your screen"
-        case .live: return model.ask == nil ? "I’m listening" : "Allow this step?"
-        case .testing: return "Checking controls"
-        case .stopping: return model.status.isEmpty ? "Ending session" : "Warming up"
+            if !setup.paired { return setup.title.isEmpty ? L("Your iPhone, by voice") : setup.title }
+            if model.checked { return L("Controls verified") }
+            if shouldCheck { return L("Check iPhone controls") }
+            if !model.signedIn { return L("Connect your account") }
+            if micDenied { return L("Microphone is off") }
+            return L("Ready when you are")
+        case .waking, .connecting: return L(model.checking ? "Checking controls" : "Warming up")
+        case .sharing: return L("Share your screen")
+        case .live: return L(model.ask == nil ? "I’m listening" : "Allow this step?")
+        case .testing: return L("Checking controls")
+        case .stopping: return L(model.status.isEmpty ? "Ending session" : "Warming up")
         }
     }
     private var detail: String {
         if setup.pairing || setup.busy { return setup.info }
-        if model.signingIn { return "Return here after approving in Safari." }
+        if model.signingIn { return L("Return here after approving in Safari.") }
         if interrupted { return model.fault?.message ?? "" }
         if !model.status.isEmpty && model.phase != .idle { return model.status }
         switch model.phase {
         case .idle:
             if !setup.paired {
                 return setup.info.isEmpty
-                    ? "Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type." : setup.info
+                    ? L("Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type.") : setup.info
             }
-            if shouldCheck { return "Check that iOS can open apps and handle taps before you sign in." }
-            if !model.signedIn { return "This iPhone is ready. Connect your account to use Skydive." }
-            if micDenied { return "Allow microphone access for Mobile Dive in Settings." }
-            if model.checked { return "Your iPhone is ready. The local VPN is off." }
-            return "Say what you need when the Home Screen appears."
-        case .sharing: return "Turn on Microphone, choose Share Entire Screen, then close the panel."
-        case .live: return "Use any app while I work. Come back here to reply or stop."
-        case .waking, .connecting: return "Keep Mobile Dive open."
-        case .testing: return "Keep this screen visible."
-        case .stopping: return "Closing the microphone and screen share."
+            if shouldCheck { return L("Check that iOS can open apps and handle taps before you sign in.") }
+            if !model.signedIn { return L("This iPhone is ready. Connect your account to use Skydive.") }
+            if micDenied { return L("Allow microphone access for iOS Dive in Settings.") }
+            if model.checked { return L("Your iPhone is ready. The local VPN is off.") }
+            return L("Say what you need when the Home Screen appears.")
+        case .sharing: return L("Turn on Microphone, choose Share Entire Screen, then close the panel.")
+        case .live: return L("Use any app while I work. Come back here to reply or stop.")
+        case .waking, .connecting: return L("Keep iOS Dive open.")
+        case .testing: return L("Keep this screen visible.")
+        case .stopping: return L("Closing the microphone and screen share.")
         }
     }
     @ViewBuilder private var message: some View {
@@ -371,7 +372,7 @@ struct LiveView: View {
     }
     private var answering: some View {
         HStack(spacing: 8) {
-            TextField("Reply to \(model.brain.name)", text: $draft, axis: .vertical).lineLimit(1...4)
+            TextField(L("Reply to %@", model.brain.name), text: $draft, axis: .vertical).lineLimit(1...4)
                 .focused($writing).submitLabel(.send).multilineTextAlignment(.leading)
                 .onChange(of: draft) { _, text in
                     if text.hasSuffix("\n") { send() }
@@ -395,7 +396,7 @@ struct LiveView: View {
         if live && model.ask == nil { answering }
         if !idle {
             primary(
-                live ? "Stop \(model.brain.name)" : "Cancel", icon: live ? "stop.fill" : "xmark", id: "stop", secondary: true
+                live ? "\(L("Stop %@", model.brain.name))" : "Cancel", icon: live ? "stop.fill" : "xmark", id: "stop", secondary: true
             ) {
                 if setup.pairing || setup.busy {
                     setup.stop()
@@ -414,7 +415,7 @@ struct LiveView: View {
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("Connect \(model.brain.account)", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            primary("\(L("Connect %@", model.brain.account))", icon: "arrow.up.right", id: "connect") { model.signIn() }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
@@ -425,7 +426,7 @@ struct LiveView: View {
         }
     }
     private func primary(
-        _ name: String, icon: String, id: String, secondary: Bool = false,
+        _ name: LocalizedStringKey, icon: String, id: String, secondary: Bool = false,
         perform: @escaping () -> Void
     ) -> some View {
         Button(action: perform) {
@@ -449,8 +450,8 @@ struct LiveView: View {
             } else if idle && !model.signedIn {
                 Text("Independent app. Sign-in may say Codex.")
             } else if idle && !micDenied {
-                Text(model.brain.routed ? "\(RouterSetup.saved.hands.maker) gets your screen and ElevenLabs your voice during a call."
-                    : "OpenAI sees your screen and hears you during a call.")
+                Text(model.brain.routed ? L("%@ gets your screen and ElevenLabs your voice during a call.", RouterSetup.saved.hands.maker)
+                    : L("OpenAI sees your screen and hears you during a call."))
             }
         }.font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).frame(maxWidth: 325)
     }
@@ -500,16 +501,16 @@ private struct MakerLinks: View {
         .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
     }
     @ViewBuilder private var links: some View {
-        MakerLink(page: URL(string: "https://x.com/pallavmac")!, fill: .black, ink: .white, id: "x") {
-            Text("Follow me on")
-            XMark().fill(style: FillStyle(eoFill: true)).frame(width: 15, height: 15)
+        MakerLink(page: URL(string: "https://github.com/zhikkz/ios-dive")!, fill: .black, ink: .white, id: "source") {
+            Image(systemName: "chevron.left.forwardslash.chevron.right").font(.footnote.weight(.semibold))
+            Text("Source code")
         }
-        .accessibilityLabel("Follow me on X")
-        MakerLink(page: URL(string: "https://buymeacoffee.com/pallavag")!, fill: Color(red: 1, green: 0.867, blue: 0), id: "coffee") {
-            Image(systemName: "cup.and.saucer.fill").font(.footnote.weight(.semibold))
-            Text("Buy me a coffee")
+        .accessibilityLabel("Source code")
+        MakerLink(page: URL(string: "https://github.com/PallavAg/mobile-dive")!, fill: Color(red: 0.78, green: 0.94, blue: 1), id: "origin") {
+            Image(systemName: "heart.fill").font(.footnote.weight(.semibold))
+            Text("Based on Mobile Dive")
         }
-        .accessibilityLabel("Buy me a coffee")
+        .accessibilityLabel("Based on Mobile Dive")
     }
 }
 
@@ -528,24 +529,5 @@ private struct MakerLink<Words: View>: View {
                 .background(fill, in: Capsule()).contentShape(Capsule())
         }
         .accessibilityIdentifier("flight." + id)
-    }
-}
-
-/// X's logo, which isn't among Apple's symbols.
-private struct XMark: Shape {
-    func path(in rect: CGRect) -> Path {
-        func part(_ points: [(Double, Double)]) -> Path {
-            Path { p in
-                p.addLines(points.map { CGPoint(x: $0.0, y: $0.1) })
-                p.closeSubpath()
-            }
-        }
-        var mark = part([(18.244, 2.25), (21.552, 2.25), (14.325, 10.51), (22.827, 21.75), (16.17, 21.75), (10.956, 14.933),
-                         (4.99, 21.75), (1.68, 21.75), (9.41, 12.915), (1.254, 2.25), (8.08, 2.25), (12.793, 8.481)])
-        mark.addPath(part([(17.083, 19.77), (18.916, 19.77), (7.084, 4.126), (5.117, 4.126)]))
-        let size = 21.6
-        return mark.applying(CGAffineTransform(translationX: -1.24, y: -1.2)
-            .concatenating(CGAffineTransform(scaleX: rect.width / size, y: rect.height / size))
-            .concatenating(CGAffineTransform(translationX: rect.minX, y: rect.minY)))
     }
 }

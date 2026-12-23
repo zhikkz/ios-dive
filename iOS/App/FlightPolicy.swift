@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// Only the foreground PID crosses the native session boundary.
@@ -37,8 +38,15 @@ enum FlightPolicy {
             }
         }
         flush()
-        guard steps.allSatisfy({ FlightPolicy.supports($0, layout: layout) }) else { return nil }
-        return steps
+        return steps.allSatisfy({ FlightPolicy.supports($0, layout: layout) }) ? steps : pasted(plain, layout: layout)
+    }
+    /// In one piece, since iOS may ask its owner about each. A line break at the
+    /// end is still the Return key.
+    private static func pasted(_ text: String, layout: TypingLayout) -> [Gesture]? {
+        var body = text, returns = [Gesture]()
+        while body.hasSuffix("\n") { body.removeLast(); returns.append(.enter) }
+        let step = Gesture.paste(body)
+        return FlightPolicy.supports(step, layout: layout) ? [step] + returns : nil
     }
 
     static func supports(_ input:Gesture)->Bool {
@@ -48,6 +56,7 @@ enum FlightPolicy {
         guard input.valid else {return false}
         switch input {
         case .text(let text):return layout.strokes(for: text) != nil
+        case .paste:return layout.id != TypingLayout.screen.id
         case .open(let name):return LaunchName.valid(name)
         default:return true
         }

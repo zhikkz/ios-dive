@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 # Exercise the actual queue with synthetic samples and an in-process sink.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

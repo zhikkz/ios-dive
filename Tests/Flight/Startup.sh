@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 set -euo pipefail
 # Exercise the production startup logic up to the picker using only local doubles.
 # This never presents system UI or accesses a network, phone, pairing or account.
@@ -316,7 +317,7 @@ cat >> "$swiftfile" <<'SWIFT'
     }
 }
 SWIFT
-swiftc -swift-version 5 -parse-as-library iOS/App/{Brain,FlightOpening,FlightFault,FlightSupport,FlightConnector,ScreenPose}.swift "$swiftfile" -o "$work/start-check"
+swiftc -swift-version 5 -parse-as-library iOS/App/{Words,Brain,FlightOpening,FlightFault,FlightSupport,FlightConnector,ScreenPose}.swift "$swiftfile" -o "$work/start-check"
 # Most of the time is spent in real waits, so run the scenarios side by side.
 "$work/start-check" --list > "$work/list"
 xargs -P 12 -I{} sh -c '"$1" "$2" 2>&1 || echo "FAIL $2"' _ "$work/start-check" {} < "$work/list" > "$work/results"

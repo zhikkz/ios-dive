@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 #if !targetEnvironment(simulator)
 #error("Never build service doubles for iPhone")
 #endif
@@ -29,10 +30,10 @@ enum FlightPort {
     func report(_ fault:FlightFault?)->String {FlightPath.sample(fault)}
     static func sample(_ fault:FlightFault?)->String {
         """
-        Mobile Dive 1.0 (18)\(fault.map{" · \($0.label) \($0.title)"} ?? "")
+        iOS Dive 1.0 (18)\(fault.map{" · \($0.label) \($0.title)"} ?? "")
         iPhone18,1 · iOS 27.2.1 (24B156)
         Network: wifi
-        Route: Mobile Dive Local
+        Route: iOS Dive Local
         Developer Mode: on
         Pairing service: not advertised
         Cause: greeting no-answer port 49152 4003 ms · searched

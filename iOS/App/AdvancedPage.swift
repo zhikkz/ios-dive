@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 
 /// Any model by name, and the settings sent with it. Everything left alone
@@ -15,19 +16,22 @@ struct AdvancedPage: View {
                 Option(title: "Tap positions", choice: $setup.tuning.pixels, choices: [(true, "Pixels"), (false, "Thousandths")])
                 Option(title: "Temperature", choice: $setup.tuning.temperature, choices: [0, 0.3, 0.7, 1].map { ($0, $0.formatted()) })
             }
+            FlightSection(title: "Listening", footer: "Choose one if short words are often misheard. Automatic also understands two languages at once.", inset: 18) {
+                Option(title: "Spoken language", choice: $setup.language, choices: [("zh", "Chinese"), ("en", "English")])
+            }
             FlightSection(title: "Timing") {
                 Switch(title: "Start before I finish", note: "Opens apps as you name them", icon: "bolt.fill", hue: .lilac, on: $setup.eager)
-                Switch(title: "Instant commands", note: "Such as “Open Maps”, in English", icon: "forward.fill", hue: .sky, on: $setup.instant)
+                Switch(title: "Instant commands", note: "Such as “Open Maps” or “打开地图”", icon: "forward.fill", hue: .sky, on: $setup.instant)
             }
             FlightSection(title: "Extra instructions") {
-                Words(text: $setup.tuning.words.words, prompt: "Always use metric units.", id: "ai.words")
+                Words(text: $setup.tuning.words.words, prompt: L("Always use metric units."), id: "ai.words")
             }
             FlightSection(title: "Request JSON", footer: trouble) {
                 Words(text: $setup.tuning.json.words, prompt: #"{"top_p": 0.9}"#, code: true, id: "ai.json")
             }
             if setup.changes > 0 {
                 Button("Reset settings") {
-                    withAnimation { setup.tuning = .init(); setup.eager = true; setup.instant = true }
+                    withAnimation { setup.tuning = .init(); setup.eager = true; setup.instant = true; setup.language = nil }
                 }
                 .buttonStyle(FlightButton(.quiet)).accessibilityIdentifier("ai.reset")
             }
@@ -92,7 +96,7 @@ private struct OwnModel: View {
         case .testing: Text("Asking for one tap…").foregroundStyle(FlightPalette.detail)
         case .unknown: Text("OpenRouter lists no such model that sees and uses tools.").foregroundStyle(FlightPalette.detail)
         case .said(let words, let good): Text(words).foregroundStyle(good ? FlightPalette.sea : FlightPalette.ink)
-        case .none: Text(fresh ? "Not in use yet" : "In use: \(setup.hands.name)").foregroundStyle(FlightPalette.detail)
+        case .none: Text(fresh ? "Not in use yet" : "\(L("In use: %@", setup.hands.name))").foregroundStyle(FlightPalette.detail)
         }
     }
     private func look() {
@@ -119,10 +123,10 @@ private struct OwnModel: View {
             let outcome = await RouterProbe.run(setup)
             guard !Task.isCancelled else { return }
             switch outcome {
-            case .hit(let seconds): state = .said("Hit the target in \(ModelPrice.seconds(seconds)).", good: true)
+            case .hit(let seconds): state = .said("\(L("Hit the target in %@.", ModelPrice.seconds(seconds)))", good: true)
             case .turned(let pixels):
                 setup.tuning.pixels = pixels
-                state = .said("Hit the target counting in \(pixels ? "pixels" : "thousandths"), so taps now do too.", good: true)
+                state = .said("\(L("Hit the target counting in %@, so taps now do too.", L(pixels ? "pixels" : "thousandths")))", good: true)
             case .missed: state = .said("Missed the target. It may not suit this.", good: false)
             case .failed(let why): state = .said("\(why)", good: false)
             }
@@ -140,7 +144,7 @@ private struct Option<Value: Hashable>: View {
             Text(title).font(.body.weight(.medium)).frame(maxWidth: .infinity, alignment: .leading).accessibilityHidden(true)
             Picker(title, selection: $choice) {
                 Text("Automatic").tag(Value?.none)
-                ForEach(choices, id: \.value) { Text($0.name).tag(Value?.some($0.value)) }
+                ForEach(choices, id: \.value) { Text(L($0.name)).tag(Value?.some($0.value)) }
             }
             .labelsHidden().pickerStyle(.menu).tint(choice == nil ? FlightPalette.detail : FlightPalette.action)
         }

@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 // Adapted for Dive Browser from JuanQuenga/skydive-ios (Apache-2.0). See NOTICE.
 import Foundation
 import Security
@@ -7,7 +8,7 @@ struct GlideError: LocalizedError {
     let message: String
     /// The owner's sign-in needs attention, as opposed to the connection.
     var account = false
-    init(_ message: String) { self.message = message }
+    init(_ message: String) { self.message = L(message) }
     static func account(_ message: String) -> Self {
         var error = Self(message)
         error.account = true
@@ -87,7 +88,7 @@ struct SessionVault {
             throw GlideError.account("Your sign-in expired. Connect ChatGPT again.")
         }
         guard status == 200, let json = try JSONSerialization.jsonObject(with:data) as? [String:Any] else {
-            throw GlideError.account("Sign-in failed (HTTP \(status)). Try signing in again.")
+            throw GlideError.account(L("Sign-in failed (HTTP %@). Try signing in again.", status))
         }
         return json
     }
@@ -170,7 +171,7 @@ struct SessionVault {
         request.setValue("Bearer " + current.access, forHTTPHeaderField:"Authorization")
         request.setValue(current.accountID, forHTTPHeaderField:"ChatGPT-Account-Id")
         request.setValue("application/json", forHTTPHeaderField:"Content-Type")
-        request.setValue("MobileDive/1.0 (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
+        request.setValue("iOSDive/1.0 (iOS) SkydiveEvents/1",forHTTPHeaderField:"User-Agent")
         request.setValue("mobiledive",forHTTPHeaderField:"originator")
         // Freefall's macOS command vocabulary maps mouse motion to touch coordinates.
         let computer: [String:Any] = ["platform":"macos","reasoning_effort":"low","command_extensions":["hangup"],

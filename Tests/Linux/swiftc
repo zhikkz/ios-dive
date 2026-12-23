@@ -1,0 +1,17 @@
+#!/bin/bash
+# swiftc for the plain logic on Linux. It adds empty stand-ins for the Apple
+# modules that logic only names, and leaves out the Keychain, which it never uses.
+set -euo pipefail
+here="$(cd "$(dirname "$0")" && pwd)"
+real=""
+IFS=: read -ra places <<<"$PATH"
+for place in "${places[@]}"; do
+    [[ "$(cd "$place" 2>/dev/null && pwd)" == "$here" ]] && continue
+    if [[ -x "$place/swiftc" ]]; then real="$place/swiftc"; break; fi
+done
+[[ -n "$real" ]] || { echo 'No swiftc found. Get one from swift.org.' >&2; exit 1; }
+modules="${DIVE_LINUX_MODULES:?Run Tests/Linux/run.sh}"
+extra=(-D DIVE_ONE -I "$modules")
+# Foundation keeps its networking in a second module here.
+[[ " $* " == *" -emit-module "* ]] || extra+=(-Xfrontend -import-module -Xfrontend FoundationNetworking)
+exec "$real" "${extra[@]}" "$@"

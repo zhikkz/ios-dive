@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 import UIKit
 import Combine
@@ -141,7 +142,7 @@ import AVFAudio
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
         guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
-        _=await driver.issue(.open("Mobile Dive"),app:own,before:now+3)
+        _=await driver.issue(.open("iOS Dive"),app:own,before:now+3)
     }
     func dismissError(){fault=nil;status="";checked=false}
     func clear(){guard phase == .idle else {return};dismissError();lastAnswer=nil}
@@ -168,11 +169,11 @@ import AVFAudio
     /// Saves an OpenRouter key its owner copied and switches to it. Says what was wrong otherwise.
     func connect(key:String) async -> String? {
         do {
-            guard try await RouterCatalog.accepts(key) else {return "OpenRouter didn’t accept that key."}
-            guard phase == .idle,!signingIn else {return "Finish the call first."}
+            guard try await RouterCatalog.accepts(key) else {return L("OpenRouter didn’t accept that key.")}
+            guard phase == .idle,!signingIn else {return L("Finish the call first.")}
             try RouterVault.write(key)
         }
-        catch {return (error as? GlideError)?.message ?? "Couldn’t reach OpenRouter. Check your connection."}
+        catch {return (error as? GlideError)?.message ?? L("Couldn’t reach OpenRouter. Check your connection.")}
         use(.mix);signedIn=connected;dismissError()
         return nil
     }
@@ -235,7 +236,7 @@ import AVFAudio
         if test {readyForLogin=false}
         supportStep = prepare ? .checking : .idle
         path.mark(prepare ? "prepare" : (test ? "check":"start"))
-        phase = .waking;status="Starting the local connection…";fault=nil;lastAnswer=nil
+        phase = .waking;status=L("Starting the local connection…");fault=nil;lastAnswer=nil
         retiredReads.removeAll();recoveryCount=0
         pending=false;taps=0;events=0;switches=0;frames=0;rejected=0;latencies=[];activeSeconds=0
         ask=nil;stranger=nil;stuck=false;spoken=0;rejoins=0;lastApp=nil
@@ -322,15 +323,15 @@ import AVFAudio
         try check(id)
         needsPairing=false
         audit("connected")
-        status="Checking controls…"
+        status=L("Checking controls…")
         guard try await verifySupport(id,data:data,connector:connector,path:path,files:files,afterInstall:afterInstall) else {return}
         try await verifyFront(id,control:connector.driver,path:path)
         if restoreData {
             path.mark("waiting-on")
-            status="Controls connected. Now turn Airplane Mode off, or Cellular Data back on, and return here."
+            status=L("Controls connected. Now turn Airplane Mode off, or Cellular Data back on, and return here.")
             try await waitPath(id,path:path,online:true)
             restoreData=false
-            status="Verifying the connection…"
+            status=L("Verifying the connection…")
             try await waitActive(id,limit:6)
             guard connector.route.connected else {path.mark("route-down");throw FlightFault.vpnLost}
             try await verifyFront(id,control:connector.driver,path:path)
@@ -339,14 +340,14 @@ import AVFAudio
     }
     /// iOS closes its pairing service while cellular is the only network. It
     /// opens again on Wi-Fi or offline, and a link made then keeps working after
-    /// cellular returns. The owner changes the setting, never Mobile Dive.
+    /// cellular returns. The owner changes the setting, never iOS Dive.
     private func leaveCellular(_ id:UUID,path:FlightPath) async throws {
         path.mark("waiting-off")
         restoreData=true
-        status="iOS can’t open controls on cellular alone. Turn on Airplane Mode in Control Center, then close Control Center. You’ll turn it off again in a moment."
+        status=L("iOS can’t open controls on cellular alone. Turn on Airplane Mode in Control Center, then close Control Center. You’ll turn it off again in a moment.")
         try await waitPath(id,path:path,online:false)
         restoreData=path.kind != .wifi
-        status="Checking iPhone controls…"
+        status=L("Checking iPhone controls…")
         path.mark("retry-after-change")
     }
 
@@ -517,7 +518,7 @@ import AVFAudio
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
         if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
         let code=e as NSError
-        return .service("Couldn’t reach \(brain.routed ? "OpenRouter" : "OpenAI").",by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
+        return .service(L("Couldn’t reach %@.",brain.routed ? "OpenRouter" : "OpenAI"),by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()
@@ -544,7 +545,7 @@ import AVFAudio
         }
         screen.onReady={ [weak self,weak service,weak screen] in
             guard let self,self.ticket==id,let service,let screen else {return}
-            self.phase = .connecting;self.status="Tap outside the sharing panel to continue."
+            self.phase = .connecting;self.status=L("Tap outside the sharing panel to continue.")
             self.voice.prepare()
             self.audit("sharing")
             self.call=Task{
@@ -556,7 +557,7 @@ import AVFAudio
                     await self.followFold(id,driver:control)
                     guard self.app.applicationState == .active else {throw CancellationError()}
                     path.mark("pre-service")
-                    self.status="Keep Mobile Dive open."
+                    self.status=L("Keep iOS Dive open.")
                     self.audit("connecting")
                     try await service.connect(account:self.account,capture:screen,earlier:nil)
                 } catch is CancellationError {if self.ticket==id {self.stop()}}
@@ -584,7 +585,7 @@ import AVFAudio
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
-            case .review:self.notices.issue("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead.")
+            case .review:self.notices.issue(L("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead."))
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
@@ -595,7 +596,7 @@ import AVFAudio
         service.onAsk={ [weak self] request in
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
-            self.speak("Is this OK? "+request.text)
+            self.speak(L("Is this OK? %@",request.text))
             if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
             return self.ticket==id
         }
@@ -603,6 +604,10 @@ import AVFAudio
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
             self.ask=nil
             self.desk.withdraw()
+        }
+        service.onTalk={ [weak self] in
+            // Nobody should have to talk over an answer they already know.
+            if let self,self.ticket==id,self.voice.talking {self.voice.stop()}
         }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
@@ -857,7 +862,7 @@ import AVFAudio
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
         if !checking {
-            let message = code=="quiet" ? "The call ended after 2 minutes without a request." : reason?.message
+            let message = code=="quiet" ? L("The call ended after 2 minutes without a request.") : reason?.message
             notices.finish(message)
         }
         voice.finish()
@@ -874,7 +879,7 @@ import AVFAudio
         let oldDriver=driver,route=tunnel,screen=capture
         let next=follow,test=checking,install=preparing
         follow=nil
-        status=next==nil ? "":"Trying again…"
+        status=next==nil ? "":L("Trying again…")
         ask=nil;desk.withdraw()
         oldDriver?.stop()
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)
@@ -945,7 +950,7 @@ final class MicRoute:@unchecked Sendable {
     /// Mean square levels: the room before the voice, and while it speaks.
     private var room=0.0,heard=0.0,count=0.0
     func use(_ next:any VoiceInput){lock.withLock{input=next}}
-    /// Mobile Dive is about to speak. Muted, the call gets silence, not a gap.
+    /// iOS Dive is about to speak. Muted, the call gets silence, not a gap.
     func speaking(muted:Bool){lock.withLock{
         if !speaking {heard=0;count=0}
         speaking=true;self.muted=muted

@@ -1,4 +1,5 @@
-// Mobile Dive • soft opal. A moving volume of pigment under a clear spherical cap.
+// Changed for iOS Dive. See NOTICE.
+// iOS Dive • soft opal. A moving volume of pigment under a clear spherical cap.
 // The shader only receives time, state and the smoothed microphone envelope.
 #include <metal_stdlib>
 using namespace metal;

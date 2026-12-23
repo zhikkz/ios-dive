@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import CoreGraphics
 import Foundation
 
@@ -12,9 +13,9 @@ final class AppNames:@unchecked Sendable {
 /// Revocation uses the native cancellation flag so a pending gesture can
 /// release its contact.
 final class FlightDriver:@unchecked Sendable {
-    private let work=DispatchQueue(label:"Mobile Dive • paired device",qos:.userInitiated)
-    private let looks=DispatchQueue(label:"Mobile Dive • foreground",qos:.userInitiated)
-    private let labels=DispatchQueue(label:"Mobile Dive • app names",qos:.userInitiated)
+    private let work=DispatchQueue(label:"iOS Dive • paired device",qos:.userInitiated)
+    private let looks=DispatchQueue(label:"iOS Dive • foreground",qos:.userInitiated)
+    private let labels=DispatchQueue(label:"iOS Dive • app names",qos:.userInitiated)
     let names:AppNames
     init(names:AppNames=AppNames()){self.names=names}
     private let link=TestRun()
@@ -209,6 +210,7 @@ final class FlightDriver:@unchecked Sendable {
             case let .text(text):
                 guard let strokes = layout.strokes(for: text) else { return .changed }
                 p = strokes.withUnsafeBufferPointer { rr_device_type_layout(d, $0.baseAddress, $0.count) }
+            case let .paste(text):p=rr_device_paste(d,text)
             case .enter:p=rr_device_type(d,"\n")
             case .erase:p=rr_device_type(d,"\u{8}")
             case .home:p=rr_device_button(d,"home")

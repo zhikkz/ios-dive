@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 #if os(iOS)
 import UIKit
@@ -62,7 +63,7 @@ enum SessionStep: Equatable { case failed, success, review }
             do { try await Task.sleep(for: retryDelay) } catch { return }
             guard let self, !Task.isCancelled else {return}
             self.reportedOutage = true
-            self.issue("Controls are still offline. Check your connection or stop sharing.")
+            self.issue(L("Controls are still offline. Check your connection or stop sharing."))
         }
     }
     func issue(_ text: String) {
@@ -104,17 +105,17 @@ extension SessionNotices {
             case .answer(let value):
                 key = "answer"
                 let question = value.hasSuffix("?") || value.hasSuffix("？")
-                content.title = question ? "\(Brain.chosen.name) asks" : Brain.chosen.name
+                content.title = question ? L("%@ asks", Brain.chosen.name) : Brain.chosen.name
                 content.body = value
                 content.categoryIdentifier = NoticeDesk.reply
                 if question { desk.asked() }
             case .issue(let message):
                 key = "issue"
-                content.title = "Mobile Dive"
+                content.title = "iOS Dive"
                 content.body = message
             }
-            content.threadIdentifier = "mobile-dive-live"
-            let request = UNNotificationRequest(identifier: "mobile-dive-" + key, content: content, trigger: nil)
+            content.threadIdentifier = "ios-dive-live"
+            let request = UNNotificationRequest(identifier: "ios-dive-" + key, content: content, trigger: nil)
             UNUserNotificationCenter.current().add(request) { _ in }
         }
     }
@@ -124,8 +125,8 @@ extension SessionNotices {
 /// buttons counts, and only for the question that is open now. Skydive can't
 /// act on the phone while its question waits, so it can't press them itself.
 @MainActor final class NoticeDesk: NSObject, UNUserNotificationCenterDelegate {
-    static let reply = "mobile-dive-reply"
-    private static let consent = "mobile-dive-consent", asking = "mobile-dive-ask"
+    static let reply = "ios-dive-reply"
+    private static let consent = "ios-dive-consent", asking = "ios-dive-ask"
     var onChoice: ((UUID, Bool) -> Void)?
     var onReply: ((String) -> Void)?
     /// A question went out, and no notification can show it.
@@ -135,13 +136,13 @@ extension SessionNotices {
     override init() {
         super.init()
         center.delegate = self
-        let answer = UNTextInputNotificationAction(identifier: "reply", title: "Reply", options: [.authenticationRequired],
-            textInputButtonTitle: "Send", textInputPlaceholder: "Your answer")
+        let answer = UNTextInputNotificationAction(identifier: "reply", title: L("Reply"), options: [.authenticationRequired],
+            textInputButtonTitle: L("Send"), textInputPlaceholder: L("Your answer"))
         center.setNotificationCategories([
             UNNotificationCategory(identifier: Self.reply, actions: [answer], intentIdentifiers: []),
             UNNotificationCategory(identifier: Self.consent, actions: [
-                UNNotificationAction(identifier: "allow", title: "Allow", options: [.authenticationRequired]),
-                UNNotificationAction(identifier: "deny", title: "Don’t Allow", options: [.destructive]),
+                UNNotificationAction(identifier: "allow", title: L("Allow"), options: [.authenticationRequired]),
+                UNNotificationAction(identifier: "deny", title: L("Don’t Allow"), options: [.destructive]),
             ], intentIdentifiers: []),
         ])
     }
@@ -153,10 +154,10 @@ extension SessionNotices {
     func show(_ ask: OwnerAsk) async -> Bool {
         guard await visible() else { return false }
         let content = UNMutableNotificationContent()
-        content.title = "Allow this step?"
+        content.title = L("Allow this step?")
         content.body = ask.text
         content.categoryIdentifier = Self.consent
-        content.threadIdentifier = "mobile-dive-live"
+        content.threadIdentifier = "ios-dive-live"
         content.userInfo = ["ask": ask.id.uuidString]
         return (try? await center.add(UNNotificationRequest(identifier: Self.asking, content: content, trigger: nil))) != nil
     }

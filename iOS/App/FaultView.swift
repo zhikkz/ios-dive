@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 import UIKit
 
@@ -20,7 +21,7 @@ struct FaultSteps: View {
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel("Step \(index + 1). \(step)")
+                    .accessibilityLabel(L("Step %@. %@", index + 1, step))
                 }
             }
             .padding(.horizontal, 18).padding(.vertical, 17)
@@ -45,7 +46,7 @@ struct FaultDetailsButton: View {
             }
         }
         .buttonStyle(FlightTextButton())
-        .accessibilityLabel("Details, code \(fault.label)")
+        .accessibilityLabel(L("Details, code %@", fault.label))
         .accessibilityIdentifier("flight.fault.details")
         .sheet(isPresented: $showing) { FaultSheet(fault: fault, report: report) }
     }
@@ -65,7 +66,7 @@ struct FaultSheet: View {
             .padding(.horizontal, 6)
             FlightSection {
                 Link(destination: fault.link) {
-                    FlightRow(title: "How to fix \(fault.label)", note: "Open the troubleshooting guide", icon: "book.fill", hue: .sky) {
+                    FlightRow(title: "\(L("How to fix %@", fault.label))", note: "Open the troubleshooting guide", icon: "book.fill", hue: .sky) {
                         RowArrow(leaves: true)
                     }
                 }

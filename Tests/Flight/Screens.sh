@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 # Two screens, folds and turns, on pictures drawn here. No phone or network.
 set -euo pipefail
 cd "$(dirname "$0")/../.."

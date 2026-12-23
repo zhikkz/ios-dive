@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 import Observation
 #if canImport(DiveVoice)
@@ -69,7 +70,7 @@ import DiveVoice
         }
     }
     var note: String {
-        if case .loading(let part) = state { return "Preparing… \(Int(part * 100))%" }
-        return "Hear the answers"
+        if case .loading(let part) = state { return L("Preparing… %@", "\(Int(part * 100))%") }
+        return L("Hear the answers")
     }
 }

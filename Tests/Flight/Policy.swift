@@ -1,7 +1,8 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 @main enum PolicyChecks {
     static func main()throws {
-        for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","Mobile Dive","1Password","Apple Store"] {
+        for name in ["Clock","Calculator","Safari","Wallet","Passwords","Authenticator","iOS Dive","1Password","Apple Store"] {
             precondition(FlightPolicy.supports(.open(name)))
         }
         for name in ["","com.example.target","app://link","open\nnotes"] {
@@ -58,7 +59,10 @@ import Foundation
         }
         let word = String(repeating: "ğ", count: 60)
         precondition(FlightPolicy.steps(for: .text(word + "İstanbul"), layout: turkishQ) == [.text(word), .text("İstanbul")])
-        precondition(FlightPolicy.steps(for: .text(word + "🧭"), layout: turkishQ) == nil)
+        precondition(FlightPolicy.steps(for: .text(word + "🧭"), layout: turkishQ) == [.paste(word + "🧭")])
+        // Skydive types Chinese the same way, and the choice of the on-screen keyboard still counts.
+        precondition(FlightPolicy.steps(for: .text("你好，世界"), layout: us) == [.paste("你好，世界")] && FlightPolicy.steps(for: .text("你好"), layout: .screen) == nil)
+        precondition(TypingLayout.pinyin.strokes(for: "1234567890") == Array(0x1E...0x27).map(UInt16.init) && TypingLayout.selected("zh-pinyin").id == "zh-pinyin")
         precondition(FlightPolicy.steps(for: .text("a\nb"), layout: us) == nil)
         precondition(FlightPolicy.steps(for: .text(String(repeating: "a", count: 117) + "[[skydive:open:Clock]]"), layout: us) == nil)
         precondition(FlightScene(ok:true,pid:27).valid)

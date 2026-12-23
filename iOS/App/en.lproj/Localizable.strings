@@ -1,0 +1,3 @@
+/* English is the key itself. One entry makes iOS count English as a language of the app,
+   so a phone that lists English first never shows Chinese. */
+"Settings" = "Settings";

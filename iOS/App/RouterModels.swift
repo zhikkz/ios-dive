@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// Measured on December 22, 2026: two rounds of seven requests in Apple's own
@@ -8,7 +9,7 @@ import Foundation
 /// time twice. More in Docs/Checks.md.
 extension RouterModel {
     static let tested = [
-        RouterModel(id: "openai/gpt-6.1-terra", name: "GPT-6.1 Terra, fast tier", maker: "OpenAI", pixels: true, chains: true,
+        RouterModel(id: "openai/gpt-6.1-terra", name: L("GPT-6.1 Terra, fast tier"), maker: "OpenAI", pixels: true, chains: true,
                     reasoning: #"{"effort":"none"}"#, extra: #"{"service_tier":"priority"}"#, pace: 0.8, passed: 12, cents: 50),
         RouterModel(id: "anthropic/claude-sonnet-5.6", name: "Claude Sonnet 5.6", maker: "Anthropic", pixels: true,
                     reasoning: #"{"effort":"low"}"#, pace: 1.3, passed: 14, cents: 69),

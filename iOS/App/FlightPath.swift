@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 import Network
 import OSLog
@@ -6,7 +7,7 @@ import OSLog
 /// bundle names, system errors, credentials, media, or user-entered text.
 @MainActor final class FlightPath {
     enum Kind:String {case wifi, cellular, other, offline, unknown}
-    private static let log=Logger(subsystem:"Mobile Dive",category:"setup")
+    private static let log=Logger(subsystem:"iOS Dive",category:"setup")
     // With a VPN on, the default path can hide the interface underneath it.
     private let monitor=NWPathMonitor(),wifi=NWPathMonitor(requiredInterfaceType:.wifi),cell=NWPathMonitor(requiredInterfaceType:.cellular)
     private var online=(any:false,wifi:false,cell:false)
@@ -61,10 +62,10 @@ import OSLog
     /// Text the owner can read, copy and send. The same fixed words and numbers
     /// as above, plus the model and iOS version.
     func report(_ fault:FlightFault?)->String {
-        var lines=[FlightReport.heading(fault),FlightReport.device,"Network: \(kind.rawValue)"]
+        var lines=[FlightReport.heading(fault),FlightReport.device,L("Network: %@",kind.rawValue)]
         lines+=facts.map{"\($0.0): \($0.1)"}
-        if let trace=fault?.trace {lines.append("Cause: \(trace)")}
-        lines.append("Steps:")
+        if let trace=fault?.trace {lines.append(L("Cause: %@",trace))}
+        lines.append(L("Steps:"))
         lines+=rows.suffix(60).map { row in
             let note=row.note.map{" · "+$0} ?? "", mask=row.mask>=0 ? " · route \(row.mask)":""
             return String(format:"%6.1fs  ",Double(row.ms)/1000)+row.stage+(row.stage=="path" ? " "+row.path:"")+note+mask
@@ -88,7 +89,7 @@ enum FlightReport {
         return "\(info["CFBundleShortVersionString"] as? String ?? "?") (\(info["CFBundleVersion"] as? String ?? "?"))"
     }
     static func heading(_ fault:FlightFault?)->String {
-        "Mobile Dive \(version)"+(fault.map{" · \($0.label) \($0.title)"} ?? "")
+        "iOS Dive \(version)"+(fault.map{" · \($0.label) \($0.title)"} ?? "")
     }
     static var device:String {
         let v=ProcessInfo.processInfo.operatingSystemVersion

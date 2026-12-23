@@ -1,24 +1,6 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 import UIKit
-
-extension RouterSetup {
-    /// The chosen model, counting the way its owner said.
-    var fitted: RouterModel {
-        var hands = hands
-        hands.pixels = tuning.pixels ?? hands.pixels
-        return hands
-    }
-    /// A whole request, the same for a call and for the test below.
-    func body(_ messages: [[String: Any]], hands: RouterModel, folds: Bool) -> [String: Any] {
-        var body = options(for: hands)
-        let more = tuning.words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        body["messages"] = [["role": "system", "content": PhoneMove.manual(pixels: hands.pixels, folds: folds) + (more.isEmpty ? "" : "\nThe owner added: " + more)]] + messages
-        body["tools"] = PhoneMove.tools(pixels: hands.pixels, chains: hands.chains == true).map { tool -> [String: Any] in
-            ["type": "function", "function": tool.filter { $0.key != "type" }]
-        }
-        return body
-    }
-}
 
 /// One tap on a drawn keypad, asked for the way a call does. It shows whether a
 /// model sees, uses tools and counts as expected before a call depends on it.
@@ -33,7 +15,7 @@ enum RouterProbe {
     private static let target = (column: 2, row: 1), columns = 3, rows = 4
 
     static func run(_ setup: RouterSetup) async -> Outcome {
-        guard let key = RouterVault.read() else { return .failed("Connect OpenRouter first.") }
+        guard let key = RouterVault.read() else { return .failed(L("Connect OpenRouter first.")) }
         guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return .missed }
         let hands = setup.fitted, size = (Double(photo.width), Double(photo.height))
         var body = setup.body([["role": "user", "content": [
@@ -50,13 +32,13 @@ enum RouterProbe {
         // So the time is the model's and not the first connection's.
         _ = await RouterCatalog.credit()
         let start = ContinuousClock.now
-        guard let (data, response) = try? await http.data(for: request) else { return .failed("No answer in time.") }
+        guard let (data, response) = try? await http.data(for: request) else { return .failed(L("No answer in time.")) }
         let spent = (ContinuousClock.now - start) / .seconds(1)
         let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200, answer?["error"] == nil else {
             // OpenRouter names the setting that didn't fit.
-            if let words = (answer?["error"] as? [String: Any])?["message"] as? String, !words.isEmpty { return .failed("OpenRouter says: " + words.prefix(200)) }
+            if let words = (answer?["error"] as? [String: Any])?["message"] as? String, !words.isEmpty { return .failed(L("OpenRouter says: %@", words.prefix(200))) }
             return .failed(RouterCall.Refusal(status: status == 200 ? 500 : status).fault.message)
         }
         let message = (answer?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]

@@ -1,9 +1,10 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// An app label is only a lookup key. Only the local resolver decides which
 /// installed application, if any, it identifies.
 enum LaunchName {
-    private static let punctuation = CharacterSet(charactersIn: " .,’'&+-–—‐‑!#()·・®™")
+    private static let punctuation = CharacterSet(charactersIn: " .,’'&+-–—‐‑!#()·・®™（）：，、！？")
 
     static func valid(_ name: String) -> Bool {
         guard (1...240).contains(name.utf8.count), name.count <= 80,

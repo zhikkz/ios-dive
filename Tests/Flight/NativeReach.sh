@@ -1,4 +1,5 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
 # Run after Tools/prepare.sh. Opens sockets only on this computer's loopback
 # address. No phone, pairing or developer service is involved.
 set -euo pipefail

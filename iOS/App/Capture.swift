@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import AVFAudio
 import CoreGraphics
 import Foundation
@@ -294,8 +295,8 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
             let granted = await AVAudioApplication.requestRecordPermission()
             guard let self, stage == .permission else { return }
             guard granted else {
-                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Mobile Dive"
-                end("Allow Microphone in Settings → Apps → \(name).")
+                let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "iOS Dive"
+                end(L("Allow Microphone in Settings → Apps → %@.", name))
                 return
             }
             guard UIApplication.shared.applicationState != .background else {

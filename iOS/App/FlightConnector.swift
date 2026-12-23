@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// Finds this phone's pairing service and opens one verified link to it.
@@ -43,7 +44,7 @@ import Foundation
         try host.check()
         finding.localNetworkDenied=hints.denied
         finding.developerMode=DeveloperMode.enabled()
-        path.fact("Route",route.shared ? "your VPN":"Mobile Dive Local")
+        path.fact("Route",route.shared ? "your VPN":"iOS Dive Local")
         if route.displaced {path.fact("Other VPN","was connected")}
         path.fact("Developer Mode",finding.developerMode.map{$0 ? "on":"off"} ?? "not reported")
         path.fact("Pairing service",hints.denied ? "Local Network is off" :
@@ -57,7 +58,7 @@ import Foundation
             attempt=try await again(pairing,after:850)
             if attempt.opening.wrongDoor {attempt=try await again(pairing,after:1000)}
         } else if attempt.opening.wrongDoor {
-            host.say("Looking for iPhone controls…")
+            host.say(L("Looking for iPhone controls…"))
             attempt=try await again(pairing,after:850)
         }
         if attempt.opening.wrongDoor {
@@ -67,7 +68,7 @@ import Foundation
         for delay in [1200,3000] where attempt.opening.stalled {
             // The phone was recognized, then went quiet. A new route clears a
             // stuck tunnel listener without touching the saved pairing.
-            host.say("Reconnecting to iPhone controls…")
+            host.say(L("Reconnecting to iPhone controls…"))
             try await renew(attempt.port,after:delay)
             attempt=try await knock(attempt.port,pairing)
         }
@@ -112,7 +113,7 @@ import Foundation
     }
     private func search(_ pairing:Data) async throws -> FlightAttempt? {
         try alive()
-        host.say("Finding where iOS moved its controls…")
+        host.say(L("Finding where iOS moved its controls…"))
         path.mark("search")
         await route.search(true)
         // Greet the silent ports once more too. The service itself can be slow

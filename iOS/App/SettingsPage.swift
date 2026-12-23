@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import AVFAudio
 import SwiftUI
 import UserNotifications
@@ -6,14 +7,14 @@ import UserNotifications
 enum SettingsStep { case signIn, router, pair, test, check, guide, forget }
 
 enum ActionButton {
-    static let steps = "In iPhone Settings, open Action Button, swipe to Shortcut and choose Mobile Dive, then Start a Call. Press it to start a call and again to end it. You can also say “Hey Siri, start Mobile Dive.”"
+    static let steps = L("In iPhone Settings, open Action Button, swipe to Shortcut and choose iOS Dive, then Start a Call. Press it to start a call and again to end it. You can also say “Hey Siri, start iOS Dive.”")
 }
 
 /// How answers sound. Kept on this phone.
 enum SpeechChoice {
     static let speaks = "flight.speaks", better = "flight.betterVoice", listens = "flight.listensWhileSpeaking"
     static var aloud: Bool { UserDefaults.standard.bool(forKey: speaks) }
-    /// The microphone stays open while Mobile Dive speaks.
+    /// The microphone stays open while iOS Dive speaks.
     static var open: Bool { UserDefaults.standard.object(forKey: listens) as? Bool ?? true }
 }
 
@@ -41,7 +42,7 @@ struct SettingsPage: View {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
                 Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? "Your own mix with \(mix.hands.name)" : "Skydive by OpenAI")", icon: "sparkles", hue: .lilac) { RowArrow() }
+                    FlightRow(title: "Your AI", note: "\(brain.routed ? L("Your own mix with %@", mix.hands.name) : L("Skydive by OpenAI"))", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
                 Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
@@ -50,7 +51,7 @@ struct SettingsPage: View {
                     icon: "mic.fill", hue: .rose, state: microphone == .granted ? "On" : microphone == .denied ? "Turn on" : nil,
                     good: microphone == .granted ? true : microphone == .denied ? false : nil, leaves: true, id: "settings.mic",
                     action: AppSettings.open)
-                Status(title: "Notifications", note: "So \(brain.name) can ask you things while you use other apps",
+                Status(title: "Notifications", note: "\(L("So %@ can ask you things while you use other apps", brain.name))",
                     icon: "bell.fill", hue: .lilac,
                     state: alerts == .authorized ? "On" : unknown ? nil : "Turn on",
                     good: alerts == .authorized ? true : unknown ? nil : false, leaves: true, id: "notifications",
@@ -69,7 +70,7 @@ struct SettingsPage: View {
                     footer: "Checks use a local VPN that may disconnect another VPN. No screen sharing or call.") {
                     Step(title: "Check connection", note: "See if this iPhone can be controlled", icon: "antenna.radiowaves.left.and.right",
                         hue: .sky, id: "check") { go(.check) }
-                    Step(title: "Test one tap", note: "Watch Mobile Dive tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
+                    Step(title: "Test one tap", note: "Watch iOS Dive tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
                     Step(title: "Pair again", note: "If iOS stopped accepting this pairing", icon: "link", hue: .mint, id: "settings.repair") { go(.pair) }
                     Step(title: "Setup guide", note: "Go through setup from the start", icon: "list.bullet", hue: .rose, id: "guide") { go(.guide) }
                     Outside(title: "Fix a problem", note: "Look up a code such as MD-31", icon: "wrench.and.screwdriver.fill", hue: .sky,
@@ -84,11 +85,12 @@ struct SettingsPage: View {
             }
             SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: signOut)
             FlightSection(title: "About") {
-                Outside(title: "GitHub", note: "PallavAg/mobile-dive", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
+                Outside(title: "GitHub", note: "zhikkz/ios-dive", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
+                    link: URL(string: "https://github.com/zhikkz/ios-dive")!)
+                Outside(title: "Mobile Dive", note: "The open-source app this one is based on", icon: "arrow.triangle.branch", hue: .lilac,
                     link: URL(string: "https://github.com/PallavAg/mobile-dive")!)
-                Outside(title: "X", note: "@pallavmac", icon: "at", hue: .lilac, link: URL(string: "https://x.com/pallavmac")!)
             }
-            Text("Mobile Dive \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
+            Text("iOS Dive \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
         .sheet(isPresented: $choosing, onDismiss: { mix = .saved }) {
@@ -109,9 +111,9 @@ private struct SettingsSummary: View {
     let muted: Bool
     let brain: Brain
     private var words: (title: LocalizedStringKey, note: LocalizedStringKey) {
-        if !paired { return ("Set up this iPhone", "Pair it on Wi-Fi, then connect \(brain.account).") }
-        if !signedIn { return ("Almost ready", "Connect \(brain.account) to start talking.") }
-        if muted { return ("\(brain.name) can’t hear you", "Turn on the microphone to start talking.") }
+        if !paired { return ("Set up this iPhone", "\(L("Pair it on Wi-Fi, then connect %@.", brain.account))") }
+        if !signedIn { return ("Almost ready", "\(L("Connect %@ to start talking.", brain.account))") }
+        if muted { return ("\(L("%@ can’t hear you", brain.name))", "Turn on the microphone to start talking.") }
         return ("Ready to go", "Start a call and say what you need.")
     }
     var body: some View {
@@ -162,7 +164,7 @@ private struct Status: View {
 }
 
 private struct KeyboardChoice: View {
-    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.defaultID
+    @AppStorage(TypingLayout.preference) private var selected = TypingLayout.usual
     @State private var choosing = false
     @State private var query = ""
 
@@ -176,13 +178,14 @@ private struct KeyboardChoice: View {
             NavigationStack {
                 List {
                     Section {
+                        choice(.pinyin)
                         choice(.screen)
                     } footer: {
-                        Text("Taps the keys you see. Slower, but works in any language.")
+                        Text("Chinese pastes the text, which replaces what you copied. iOS may ask you first. On-screen keyboard taps the keys you see.")
                     }
                     Section("Match your iPhone’s keyboard") {
                         ForEach(TypingLayout.layouts.filter {
-                            query.isEmpty || $0.name.localizedStandardContains(query) || $0.id.hasPrefix(query.lowercased())
+                            query.isEmpty || $0.name.localizedStandardContains(query) || L($0.name).localizedStandardContains(query) || $0.id.hasPrefix(query.lowercased())
                         }) { choice($0) }
                     }
                 }
@@ -199,7 +202,7 @@ private struct KeyboardChoice: View {
             choosing = false
         } label: {
             HStack {
-                Text(verbatim: layout.name).foregroundStyle(.primary)
+                Text(verbatim: L(layout.name)).foregroundStyle(.primary)
                 Spacer()
                 if layout.id == selected { Image(systemName: "checkmark") }
             }
@@ -230,7 +233,8 @@ struct SpeakSwitch: View {
             icon: speaks ? "speaker.wave.2.fill" : "speaker.slash.fill", hue: .mint, on: $speaks)
             .monospacedDigit()
             .accessibilityIdentifier("flight.speak")
-            .task(id: speaks) { if speaks { voice.get() } }
+            // The better voice speaks no Chinese, so it isn't worth a download then.
+            .task(id: speaks) { if speaks, !HomeLanguage.chinese { voice.get() } }
     }
 }
 
@@ -287,16 +291,16 @@ private struct SettingsPrivacy: View {
     var body: some View {
         FlightSection(title: "Account and privacy",
             footer: brain.routed
-                ? "What your calls send and cost is under Your AI. Mobile Dive is an independent app."
-                : "Calls use your ChatGPT allowance. Mobile Dive is an independent app. Its experimental sign-in may appear as Codex.") {
+                ? "What your calls send and cost is under Your AI. iOS Dive is an independent app."
+                : "Calls use your ChatGPT allowance. iOS Dive is an independent app. Its experimental sign-in may appear as Codex.") {
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
-                link: URL(string: "https://mobile-dive.web.app/privacy")!)
+                link: URL(string: "https://github.com/zhikkz/ios-dive/blob/HEAD/Docs/\(HomeLanguage.shown ? "zh-Hans/" : "")Privacy.md")!)
             if signedIn {
                 Button { leaving = true } label: {
-                    FlightRow(title: "Sign out of \(brain.account)", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
+                    FlightRow(title: "\(L("Sign out of %@", brain.account))", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                .confirmationDialog("Sign out of Mobile Dive?", isPresented: $leaving, titleVisibility: .visible) {
+                .confirmationDialog("Sign out of iOS Dive?", isPresented: $leaving, titleVisibility: .visible) {
                     Button("Sign out", role: .destructive, action: signOut)
                 }
             }

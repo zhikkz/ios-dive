@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 
 enum FlightPalette {
@@ -187,7 +188,7 @@ struct FlightCloud: View {
             }
         }
         .accessibilityElement(children: .ignore).accessibilityLabel("Microphone level")
-        .accessibilityValue("\(Int(level * 100)) percent").accessibilityHidden(!live)
+        .accessibilityValue(L("%@ percent", Int(level * 100))).accessibilityHidden(!live)
     }
 
     private func glass(_ d: CGFloat, _ wave: Double, _ power: Double) -> some View {

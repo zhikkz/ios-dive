@@ -1,5 +1,6 @@
+// Changed for iOS Dive. See NOTICE.
 // Adapted from the MIT-licensed VoiceGlowKit driver by Jakub Antalik.
-// See VoiceGlowKit-LICENSE.txt. Uses Mobile Dive's existing peak meter.
+// See VoiceGlowKit-LICENSE.txt. Uses iOS Dive's existing peak meter.
 // This type has no audio session, sample buffer or capture dependencies.
 import Foundation
 

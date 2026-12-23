@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 // The script inserts the real monitoring and retry code into this controlled session.
 import Foundation
 enum State { case live, background, ready }
@@ -78,7 +79,7 @@ class Feed {
         t.adopt(FlightScene(ok:true,pid:51),since:12)
         precondition(t.revision==3)
         // The app Skydive opened is forgotten once the owner opens another.
-        // Coming to Mobile Dive to answer isn't that.
+        // Coming to iOS Dive to answer isn't that.
         let own=ProcessInfo.processInfo.processIdentifier
         t.arriving=0
         t.lastApp="a.b"

@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// A step Skydive won't take without its owner's yes. Only a person answers.
@@ -21,8 +22,8 @@ struct OwnerAsk: Equatable, Identifiable, Sendable {
                 parts.append(part)
             }
         }
-        let whole = parts.joined(separator: parts.first?.last.map { ".?!:".contains($0) } == true ? " " : ". ")
-        text = whole.isEmpty ? "Take the next step on this screen." : whole.count > 240 ? String(whole.prefix(239)) + "…" : whole
+        let whole = parts.joined(separator: parts.first?.last.map { ".?!:。？！：".contains($0) } == true ? " " : ". ")
+        text = whole.isEmpty ? L("Take the next step on this screen.") : whole.count > 240 ? String(whole.prefix(239)) + "…" : whole
     }
 }
 

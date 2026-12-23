@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// A model that looks at the screen and picks the steps.
@@ -78,9 +79,12 @@ struct RouterSetup: Codable, Equatable, Sendable {
         get { tuned ?? RouterTuning() }
         set { tuned = newValue == RouterTuning() ? nil : newValue }
     }
+    /// The language its owner speaks, such as "zh". Nil lets the recognizer tell,
+    /// which also takes two languages in one sentence.
+    var language: String?
     init(hands: RouterModel) { self.hands = hands }
     /// How many of the settings under Advanced its owner has changed.
-    var changes: Int { tuning.changes + (eager ? 0 : 1) + (instant ? 0 : 1) }
+    var changes: Int { tuning.changes + (eager ? 0 : 1) + (instant ? 0 : 1) + (language == nil ? 0 : 1) }
 
     /// Everything in a request but its words, picture and tools.
     func options(for hands: RouterModel) -> [String: Any] {

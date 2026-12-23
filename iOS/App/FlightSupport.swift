@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// No filesystem heuristic or connection error can establish that the developer
@@ -26,8 +27,8 @@ enum SupportStep: Equatable {
     var title: String? {
         switch self {
         case .idle: return nil
-        case .offer: return "Set up iPhone controls"
-        default: return "Preparing"
+        case .offer: return L("Set up iPhone controls")
+        default: return L("Preparing")
         }
     }
 }

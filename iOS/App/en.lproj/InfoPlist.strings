@@ -1,0 +1,3 @@
+"NSLocalNetworkUsageDescription" = "Pair this iPhone for on-device control while you share your screen.";
+"NSCameraUsageDescription" = "The WebRTC library supports camera video. iOS Dive shares only your screen and microphone during a session and does not request camera access.";
+"NSMicrophoneUsageDescription" = "During a call, your voice and the entire shared screen go to the AI service you chose: OpenAI for Skydive, or OpenRouter and the makers of your own models.";

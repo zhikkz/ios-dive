@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import CoreGraphics
 import Foundation
 
@@ -27,6 +28,7 @@ import Foundation
     var onError: ((FlightFault?) -> Void)?
     var onHangup: (() -> Void)?
     var onTrouble: ((String) -> Void)?
+    var onTalk: (() -> Void)?
 
     private var key = ""
     private var capture: PhoneCapture?
@@ -65,18 +67,33 @@ import Foundation
     private var firsts = [Double](), paces = [Double](), answers = 0, requests = 0
     /// An app its owner named while still talking.
     private var ahead: (app: String, done: Task<Bool, Never>)?
+    /// A whole command that was done, or tried, before the sentence was final.
+    private var quick: (core: String, gate: Gate)?
+    /// Steps wait while the owner is talking, but not for good.
+    private var heldAt = 0.0, holdUntil = 0.0
+    /// When a stop word ended the work, until the whole sentence is known.
+    private var halted: Double?
+    /// The last request that something cut short. Words that turn out to be for
+    /// somebody else give it back.
+    private var unfinished: String?
+    private var lull: (core: String, wait: Task<Void, Never>?) = ("", nil)
+    private var lulls = 0
+    /// Until a model turns down thinking harder.
+    private var deep = true
 
     // MARK: Line
 
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
-        guard let key = RouterVault.read() else { throw GlideError.account("Connect OpenRouter first.") }
+        guard let key = RouterVault.read() else { throw GlideError.account(L("Connect OpenRouter first.")) }
         self.key = key
         self.capture = capture
         history.removeAll { $0["role"] as? String == "system" }
         var greeted = false, failures = 0
         // Only listening needs a lasting line. If it drops, the work goes on.
         while true {
-            let ears = RouterEars(key: key, model: setup.ears)
+            // A language it doesn't take would keep the line from opening at all.
+            let language = failures == 0 ? setup.language : nil
+            let ears = RouterEars(key: key, model: setup.ears, language: language)
             self.ears = ears
             do {
                 try await ears.open()
@@ -100,13 +117,14 @@ import Foundation
                 }
             } catch {
                 ears.close()
+                heldAt = 0; holdUntil = 0
                 if !active, greeted { return }
                 if error is CancellationError || error is GlideError { throw error }
                 failures += 1
                 errors += 1
-                if let fault = error as? FlightFault {
+                if let fault = error as? FlightFault, language == nil || !ears.mayRetry {
                     if !greeted || failures > 4 { mayRejoin = ears.mayRetry; throw fault }
-                } else if !greeted, failures > 1 { throw FlightFault.service("Couldn’t reach OpenRouter.", by: "OpenRouter") }
+                } else if !greeted, failures > 1 { throw FlightFault.service(L("Couldn’t reach OpenRouter."), by: "OpenRouter") }
                 onTrouble?("ears \(failures)")
                 try await Task.sleep(for: .milliseconds(200 * failures * failures))
             }
@@ -119,6 +137,8 @@ import Foundation
         pump?.cancel(); pump = nil
         work?.cancel(); work = nil
         early?.gate.shut(); early = nil
+        quick?.gate.shut(); quick = nil
+        lull.wait?.cancel()
         ears?.close(); ears = nil
         capture = nil
         shown = nil
@@ -142,6 +162,8 @@ import Foundation
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
         quietAt = now
+        line.moved()
+        settleGuesses()
         begin(words, gate: Gate(open: true))
         return true
     }
@@ -154,11 +176,27 @@ import Foundation
 
     private func listen(_ heard: RouterEars.Words) {
         let words = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard words.contains(where: { $0.isLetter || $0.isNumber }) else { return }
-        if echoes(words) {
-            if heard.final { counters["echo", default: 0] += 1; early?.gate.shut(); early = nil }
+        guard words.contains(where: { $0.isLetter || $0.isNumber }) else {
+            if heard.final { heldAt = 0; holdUntil = 0 }
             return
         }
+        // To stop can't wait for the end of a sentence, for a model or for anything else.
+        if early == nil, work != nil || halted != nil, SpeechCue.stops(words) { halt(words, sure: heard.final); return }
+        if echoes(words) {
+            if heard.final { counters["echo", default: 0] += 1; early?.gate.shut(); early = nil; release() }
+            return
+        }
+        // 嗯 is only thinking. "Okay" to someone at work means go on, and it is an
+        // answer only when there was a question.
+        if early == nil, !line.waiting, work == nil ? SpeechCue.hum(words) : SpeechCue.nod(words) {
+            if heard.final { counters["nod", default: 0] += 1; release() }
+            return
+        }
+        let reading = spoken.contains { now < $0.ends }
+        if reading, SpeechCue.telling(words) || SpeechCue.stops(words) { onTalk?() }
+        // Said to the voice, with nothing else to stop.
+        if reading, work == nil, SpeechCue.stops(words) { return }
+        let core = SpeechCue.core(words)
         if heard.final {
             defer { ahead = nil }
             counters["heard", default: 0] += 1
@@ -166,53 +204,152 @@ import Foundation
             timings.append("words \(words)")
             #endif
             quietAt = microphone.lastLoud
-            timings.append(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early?.words == words ? ", already thinking" : ""))
-            if !quick.isEmpty, quick == Self.plain(words) {
-                quick = ""
-            } else if let early, Self.plain(early.words) == Self.plain(words) {
+            timings.append(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early.map { SpeechCue.core($0.words) } == core ? ", already thinking" : ""))
+            line.moved()
+            halted = nil
+            heldAt = 0; holdUntil = 0
+            lull.wait?.cancel(); lull = ("", nil); lulls = 0
+            if let quick, quick.core == core {
+                self.quick = nil
+                quick.gate.pass()
+            } else if let early, SpeechCue.core(early.words) == core {
                 self.early = nil
-                line.moved()
                 early.gate.pass()
             } else {
-                quick = ""
-                early?.gate.shut(); early = nil
-                if !instantly(words) { begin(words, gate: Gate(open: true)) }
+                settleGuesses()
+                if !instantly(words, gate: Gate(open: true)) { begin(words, gate: Gate(open: true)) }
             }
-        } else if work == nil || early != nil, Self.plain(early?.words ?? "") != Self.plain(words) {
+        } else if work == nil || early != nil {
+            guard early.map({ SpeechCue.core($0.words) }) != core else { return }
             // Still talking: what was started for half a sentence is dropped.
             if let early { early.gate.shut(); self.early = nil; work?.cancel(); work = nil }
             if ahead == nil, work == nil, setup.eager, let app = PhoneMove.opening(words) { open(ahead: app) }
-            guard setup.eager, heard.finished >= 0.55, quick != Self.plain(words) else { return }
-            quietAt = microphone.lastLoud
-            if instantly(words) { quick = Self.plain(words); return }
-            let gate = Gate(open: false)
-            early = (words, gate)
-            begin(words, gate: gate, keep: true)
+            guard setup.eager, quick?.core != core else { return }
+            if heard.finished >= 0.55 { guess(words) } else { listenForLull(words) }
+        } else { hold() }
+    }
+    /// Starts on what was heard so far. Nothing touches the phone for it before the
+    /// sentence is final, except a command that is complete in itself.
+    private func guess(_ words: String) {
+        quietAt = microphone.lastLoud
+        let gate = Gate(open: false)
+        quick?.gate.shut(); quick = nil
+        if instantly(words, gate: gate) { quick = (SpeechCue.core(words), gate); return }
+        early = (words, gate)
+        begin(words, gate: gate, keep: true)
+    }
+    private func settleGuesses() {
+        quick?.gate.shut(); quick = nil
+        early?.gate.shut(); early = nil
+    }
+    /// Not every recognizer can tell that a turn is over, and Chinese often ends
+    /// without the fall in tone it waits for. Words that stay the same while the
+    /// room is quiet are most likely all there is.
+    private func listenForLull(_ words: String) {
+        let core = SpeechCue.core(words)
+        guard core != lull.core else { return }
+        lull.wait?.cancel()
+        lull = (core, nil)
+        guard lulls < 2, !SpeechCue.unfinished(words) else { return }
+        lull.wait = Task { [weak self] in
+            for _ in 0..<12 {
+                try? await Task.sleep(for: .milliseconds(100))
+                guard let self, !Task.isCancelled, active, work == nil, early == nil else { return }
+                guard now - microphone.lastLoud >= 0.3 else { continue }
+                lulls += 1
+                counters["lull", default: 0] += 1
+                guess(words)
+                return
+            }
         }
     }
+
+    /// The owner says something while it works. It may be about the very next
+    /// step, so that waits until the sentence is over, or for six seconds.
+    private func hold() {
+        if heldAt == 0 { heldAt = now; counters["held", default: 0] += 1 }
+        holdUntil = min(now + 1.4, heldAt + 6)
+    }
+    private func held() async {
+        while now < holdUntil, active, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
+    }
+    /// What was heard asked for nothing, so whatever waited for it goes on.
+    private func release() {
+        heldAt = 0; holdUntil = 0
+        guard halted != nil else { return }
+        halted = nil
+        wind { call in
+            // Something new may have been asked meanwhile.
+            if !Task.isCancelled, let rest = call.unfinished { call.begin(rest, gate: Gate(open: true), again: true) }
+        }
+    }
+    /// The first sound of 停 ends the work at once. The request is only given up
+    /// when the whole sentence was that: 停车场在哪 begins the same way.
+    private func halt(_ words: String, sure: Bool) {
+        if halted == nil {
+            let since = now
+            halted = since
+            counters["stopped", default: 0] += 1
+            heldAt = 0; holdUntil = 0
+            settleGuesses()
+            wind()
+            if !sure {
+                Task { [weak self] in
+                    try? await Task.sleep(for: .seconds(3))
+                    if let self, active, halted == since { halt(words, sure: true) }
+                }
+            }
+        }
+        guard sure else { return }
+        halted = nil
+        wind { call in
+            call.unfinished = nil
+            call.history.append(["role": "user", "content": "The owner says: " + words])
+            call.history.append(["role": "assistant", "content": "I stopped."])
+        }
+        workedAt = now
+        tell(L("Stopped."))
+    }
+    /// Ends the work, and does something once its last step is really over.
+    private func wind(_ then: @escaping (RouterCall) -> Void = { _ in }) {
+        let before = work
+        before?.cancel()
+        let mine = Task { [weak self] in
+            await before?.value
+            guard let self, active else { return }
+            if !Task.isCancelled { work = nil }
+            then(self)
+        }
+        work = mine
+    }
+
     /// Replies are read out loud, and the shared microphone hears them too.
-    private var spoken = [(words: Set<String>, until: Double)]()
+    private var spoken = [(text: String, pieces: Set<String>, ends: Double, until: Double)]()
     private func echoes(_ heard: String) -> Bool {
         spoken.removeAll { $0.until < now }
-        let words = Self.words(heard)
-        guard words.count >= 2 else { return false }
-        return spoken.contains { reply in words.filter(reply.words.contains).count * 4 >= words.count * 3 }
+        let plain = SpeechCue.plain(heard)
+        return spoken.contains { reply in
+            SpeechCue.echoes(heard, of: reply.pieces) || (now < reply.ends && (reply.text.hasPrefix(plain) || reply.text.hasSuffix(plain)))
+        }
     }
-    private static func words(_ text: String) -> [String] {
-        text.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
-    }
-    private static func plain(_ text: String) -> String { String(text.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
-    private func begin(_ words: String, gate: Gate, keep: Bool = false) {
+    private func begin(_ words: String, gate: Gate, keep: Bool = false, again: Bool = false) {
         if !keep { early = nil }
         work?.cancel()
-        let before = work
+        // It is forgotten as soon as the sentence is over, before this runs.
+        let before = work, ahead = again ? nil : ahead
         work = Task { [weak self] in
             await before?.value
             guard !Task.isCancelled else { return }
             guard let self else { return }
             ignored = false
-            await serve(words, gate: gate)
+            await serve(words, gate: gate, again: again, ahead: ahead)
+            // Those words were for somebody else. What they cut short goes on.
+            if ignored, !again, !Task.isCancelled, let rest = unfinished {
+                ignored = false
+                counters["resumed", default: 0] += 1
+                await serve(rest, gate: Gate(open: true), again: true)
+            }
             if !Task.isCancelled, !ignored { workedAt = now }
             if !Task.isCancelled { work = nil }
         }
@@ -229,8 +366,8 @@ import Foundation
             return ok
         })
     }
-    /// "Open Maps" or "go home" needs no model. Only a whole sentence counts.
-    private func instantly(_ words: String) -> Bool {
+    /// "Open Maps" or 回到桌面 needs no model. Only a whole sentence counts.
+    private func instantly(_ words: String, gate: Gate) -> Bool {
         guard setup.instant, let gesture = PhoneMove.instant(words) else { return false }
         counters["instant", default: 0] += 1
         let started = now
@@ -239,45 +376,57 @@ import Foundation
         work = Task { [weak self] in
             await before?.value
             guard let self, !Task.isCancelled else { return }
+            unfinished = nil
             let ok = await deliver([gesture])
             timings.append(String(format: "instant %@ %.2fs after the voice, took %.2fs", ok ? "done" : "failed", started - quietAt, now - started))
             if ok {
-                history.append(["role": "user", "content": "The owner says: " + words + "\n(Mobile Dive already did that by itself.)"])
+                history.append(["role": "user", "content": "The owner says: " + words + "\n(iOS Dive already did that by itself.)"])
                 history.append(["role": "assistant", "content": "OK."])
                 onStep?(.success)
-            } else if !Task.isCancelled { await serve(words, gate: Gate(open: true)) }
+            } else if !Task.isCancelled { await serve(words, gate: gate) }
             if !Task.isCancelled { workedAt = now; work = nil }
         }
         return true
     }
-    private var quick = ""
 
     // MARK: Working
 
     private struct Step { var id = ""; var name = ""; var arguments = ""; var done = false }
     private struct Outcome { let step: Step; let ok: Bool; let note: String }
 
-    private func serve(_ words: String, gate: Gate) async {
+    private func serve(_ words: String, gate: Gate, again: Bool = false, ahead: (app: String, done: Task<Bool, Never>)? = nil) async {
         if quietAt == 0 { quietAt = now }
         var opened = ""
         if let ahead, await ahead.done.value { opened = "\n(You already opened \(ahead.app) while they were talking.)" }
-        let request: [String: Any] = ["role": "user", "content": "The owner says: " + words + opened]
+        let request: [String: Any] = ["role": "user", "content": again
+            ? "Those words weren't meant for you. Look at the screen and carry on with the earlier request where you stopped: " + words
+            : "The owner says: " + words + opened]
         var before = 0.0
         var kept = false, finished = false
+        /// Steps of this answer that already reached the phone.
+        var done = [String]()
         defer {
-            // A request the owner talked over is closed, so it isn't taken up again.
-            if kept, !finished { history.append(["role": "assistant", "content": "I stopped there, because the owner said something new."]) }
+            // A request the owner talked over is closed, so it isn't taken up again
+            // unless they ask, or what they said wasn't meant for it. What was done
+            // stays known, so nothing is sent or bought twice.
+            if kept, !finished {
+                history.append(["role": "assistant", "content": "I stopped there, because the owner said something new."
+                    + (done.isEmpty ? "" : " Already done since the last screen: " + done.joined(separator: "; ") + ".")])
+            }
+            if finished { if !ignored || again { unfinished = nil } } else if gate.open, active { unfinished = words }
         }
         func keep() { if !kept { kept = true; history.append(request) } }
         var talked = false
         var actedAt: Double?, restarts = 0
+        var circles = LoopWatch(), circle: Int?, touched: CGPoint?
         for turn in 0..<50 {
             guard active, !Task.isCancelled else { return }
             // After one start-over the screen has to rest, or a long animation
             // would cost a request for every frame.
             if turn > 0 || now - changedAt < 0.13 { await settle(since: changedAt - 0.001, least: 0, most: restarts > 0 ? 1.5 : 0.5, rest: restarts > 0 ? 0.22 : 0.12) }
-            guard let picture = await picture(after: actedAt) else { try? await Task.sleep(for: .milliseconds(100)); continue }
-            let asked = now
+            guard let picture = await picture(after: actedAt, tap: touched, circle: circle) else { try? await Task.sleep(for: .milliseconds(100)); continue }
+            let asked = now, looked = seen
+            var marks = [LoopWatch.Mark]()
             var steps = [Step](), outcomes = [Outcome](), text = "", first = 0.0
             var moved = 0.0, jumped = false, patience = 0.0, over = false
             func act(_ index: Int) async -> Bool {
@@ -287,18 +436,25 @@ import Foundation
                 // Nothing touches the phone until the owner has really finished.
                 guard await gate.wait(), active, !Task.isCancelled else { return false }
                 keep()
+                await held()
+                guard active, !Task.isCancelled else { return false }
                 let step = steps[index]
                 if outcomes.contains(where: { !$0.ok }) || jumped {
                     outcomes.append(Outcome(step: step, ok: false, note: "Not done yet. Look at the new screen first."))
                     return true
                 }
                 let result = await carryOut(step, words: words, first: index == 0, moved: &moved, jumped: &jumped, patience: &patience, over: &over)
+                if result.ok, let mark = mark(step) {
+                    marks.append(mark)
+                    done.append(brief(step))
+                    touched = mark.name == "tap" && mark.detail.isEmpty ? CGPoint(x: mark.x, y: mark.y) : nil
+                }
                 guard !Task.isCancelled else { return false }
                 outcomes.append(result)
                 return true
             }
             do {
-                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0) {
+                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, think: circle != nil && deep) {
                     if let words = piece.text { text += words }
                     for call in piece.calls {
                         while steps.count <= call.index { steps.append(Step()) }
@@ -322,13 +478,15 @@ import Foundation
                 continue
             } catch {
                 guard active, !Task.isCancelled else { return }
+                // Its owner is told below, or the same screen is tried again.
+                if circle != nil { deep = false }
                 errors += 1
                 strikes += 1
                 counters["hands-failed", default: 0] += 1
                 let refusal = error as? Refusal
                 onTrouble?("hands \(refusal?.status ?? (error as NSError).code)")
                 // Worth asking again. A refused key or used-up credit isn't.
-                if let refusal, [401, 402, 403].contains(refusal.status) || strikes > 8 { mayRejoin = false; onError?(refusal.fault); return }
+                if let refusal, [401, 402, 403].contains(refusal.status) || strikes > 8 { mayRejoin = false; finished = true; onError?(refusal.fault); return }
                 try? await Task.sleep(for: .milliseconds(300))
                 if steps.isEmpty { continue }
             }
@@ -352,6 +510,7 @@ import Foundation
             history.append(["role": "assistant", "content": said, "tool_calls": steps.map {
                 ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
             }])
+            done = []
             for outcome in outcomes {
                 if outcome.step.name == "reply" { talked = true }
                 history.append(["role": "tool", "tool_call_id": outcome.step.id, "content": (outcome.ok ? "ok. " : "failed. ") + outcome.note])
@@ -367,9 +526,35 @@ import Foundation
             }
             if patience > 0 { await change(within: patience) }
             actedAt = moved > 0 ? moved : nil
+            circle = circles.add(marks, on: looked)
+            if circle != nil { counters["circle", default: 0] += 1 }
         }
         finished = true
-        tell("That took too many steps, so I stopped.")
+        tell(L("That took too many steps, so I stopped."))
+    }
+    /// What a step did to the phone, for telling circles apart. Nil for the rest.
+    private func mark(_ step: Step) -> LoopWatch.Mark? {
+        guard let body = (try? JSONSerialization.jsonObject(with: Data(step.arguments.utf8))) as? [String: Any] else { return nil }
+        func text(_ keys: String...) -> String { keys.compactMap { body[$0].map { "\($0)" } }.joined(separator: " ") }
+        let size = hands.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)
+        func part(_ key: String, _ whole: Double) -> Double { ((body[key] as? NSNumber)?.doubleValue ?? 0) / whole }
+        switch step.name {
+        case "tap":
+            let more = (body["then"] as? [Any])?.count ?? 0
+            return .init(name: "tap", x: part("x", size.0), y: part("y", size.1), detail: more > 0 ? "\(more) more" : "")
+        case "drag": return .init(name: "drag", x: part("from_x", size.0), y: part("from_y", size.1), detail: text("to_x", "to_y"))
+        case "scroll": return .init(name: "scroll", detail: text("direction", "amount"))
+        case "type_text": return .init(name: "type_text", detail: text("text"))
+        case "open_app": return .init(name: "open_app", detail: text("name"))
+        case "press": return .init(name: "press", detail: text("button"))
+        default: return nil
+        }
+    }
+    /// A step in a few words, for the model's own memory.
+    private func brief(_ step: Step) -> String {
+        let body = (try? JSONSerialization.jsonObject(with: Data(step.arguments.utf8))) as? [String: Any] ?? [:]
+        let about = ["target", "text", "name", "button", "direction"].compactMap { body[$0] as? String }.first ?? ""
+        return step.name + (about.isEmpty ? "" : " \"\(about.prefix(60))\"")
     }
     /// Old requests go first, and a result never without its step.
     private func trim() {
@@ -378,12 +563,14 @@ import Foundation
         history = rest
     }
     private func tell(_ words: String) {
-        line.said(words, question: words.hasSuffix("?"))
-        if SpeechChoice.aloud {
-            let said = Self.words(words)
-            spoken.append((Set(said), now + 5 + 0.5 * Double(said.count)))
-        }
+        line.said(words, question: SpeechCue.asks(words))
+        aloud(words)
         onAnswer?(String(words.prefix(2048)))
+    }
+    private func aloud(_ words: String) {
+        guard SpeechChoice.aloud else { return }
+        let length = SpeechCue.seconds(words)
+        spoken.append((SpeechCue.plain(words), Set(SpeechCue.pieces(words)), now + 1.5 + length, now + 5 + length))
     }
 
     private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
@@ -412,6 +599,7 @@ import Foundation
             return await deliver([.tap(x, y)]) ? outcome(true) : outcome(false, "The tap didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
+                await held()
                 if let why = outdated(point.x, point.y, first: first && index == 0) {
                     counters["moved", default: 0] += 1
                     return outcome(false, index == 0 ? why : "Only the first \(index) taps were done. " + why)
@@ -423,6 +611,20 @@ import Foundation
         case .gestures(let gestures):
             var at = now
             if gestures.contains(where: \.navigation) { jumped = true }
+            if let paste = gestures.firstIndex(where: \.pastes) {
+                let before = seen
+                guard await deliver(Array(gestures[...paste]), each: { at = $0 }) else { moved = at; return outcome(false, "It didn't arrive.") }
+                await settle(since: at, least: 0.25, most: 1)
+                moved = at
+                // iOS may ask first. Return would then go to the question instead of the text.
+                if ScreenSigns.dimmed(before, seen) {
+                    counters["paste-asked", default: 0] += 1
+                    return outcome(false, "The phone seems to ask whether to allow pasting. If so, tap Allow Paste (允许粘贴) and check the text\(paste + 1 < gestures.count ? ", then press Return" : "").")
+                }
+                let ok = await deliver(Array(gestures[(paste + 1)...])) { at = $0 }
+                moved = at
+                return ok ? outcome(true, "The text was pasted. Check that it is there.") : outcome(false, "The text was pasted, but Return didn't arrive.")
+            }
             let ok = await deliver(gestures) { at = $0 }
             moved = at
             return ok ? outcome(true) : outcome(false, step.name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")
@@ -459,6 +661,8 @@ import Foundation
     private func consent(_ question: String) async -> Bool {
         let request = OwnerAsk(["text": question])
         asked = (request.id, nil)
+        // FlightLive reads the question out, too.
+        aloud(L("Is this OK? %@", request.text))
         defer { asked = nil; onAsked?(request) }
         guard await onAsk?(request) == true else { return false }
         let end = now + 90
@@ -498,16 +702,26 @@ import Foundation
             try? await Task.sleep(for: .milliseconds(30))
         }
     }
-    /// `step` is when the last step was sent, if the picture is to show its result.
-    private func picture(after step: Double? = nil) async -> [String: Any]? {
+    /// `step` is when the last step was sent, if the picture is to show its result,
+    /// and `tap` where it was, if it was one. A tap that changed nothing most
+    /// likely missed, so the model gets to see where it went.
+    private func picture(after step: Double? = nil, tap: CGPoint? = nil, circle: Int? = nil) async -> [String: Any]? {
         guard let capture, let image = capture.latestFrame, ScreenFrame.hasContrast(image) else { return nil }
         let view = view, side = setup.tuning.side ?? 1024
-        guard let photo = await Task.detached(priority: .userInitiated, operation: { ScreenPatch.photo(image, tall: side) }).value else { return nil }
+        let still = step.map { changedAt < $0 } == true, cross = still || circle != nil ? tap : nil
+        guard let photo = await Task.detached(priority: .userInitiated, operation: { ScreenPatch.photo(image, tall: side, cross: cross) }).value else { return nil }
         shown = (image, view, (Double(photo.width), Double(photo.height)))
         counters["pictures", default: 0] += 1
+        var about = hands.pixels ? "The screen now, \(photo.width) by \(photo.height) pixels" : "The screen now"
+        if still { about += ". Nothing on it changed since your last step, so it may still be loading" }
+        if cross != nil { about += ". The red cross isn't part of the screen. It marks where your last tap landed" }
+        if let circle {
+            about += circle == 1 ? ". You did the same thing three times and nothing changed, so it doesn't work"
+                : ". You are going in circles: the last \(circle) steps led back to the same screens twice"
+            about += ". Think about why, then try a way you haven't tried yet. If there is none, tell the owner what is in the way"
+        }
         return ["role": "user", "content": [
-            ["type": "text", "text": (hands.pixels ? "The screen now, \(photo.width) by \(photo.height) pixels" : "The screen now")
-                + (step.map { changedAt < $0 } == true ? ". Nothing on it changed since your last step, so it may still be loading:" : ":")],
+            ["type": "text", "text": about + ":"],
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
         ] as [[String: Any]]]
     }
@@ -523,14 +737,14 @@ import Foundation
 
     /// With `watch`, a screen that moves on ends this with `Moved`, so a new
     /// picture can go out at once instead of an answer to an old one.
-    private func ask(_ messages: [[String: Any]], watch: Bool) throws -> AsyncThrowingStream<Piece, Error> {
+    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false) throws -> AsyncThrowingStream<Piece, Error> {
         var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, timeoutInterval: 20)
         request.httpMethod = "POST"
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("Mobile Dive", forHTTPHeaderField: "X-Title")
+        request.setValue("iOS Dive", forHTTPHeaderField: "X-Title")
         request.networkServiceType = .responsiveData
-        request.httpBody = try JSONSerialization.data(withJSONObject: setup.body(messages, hands: hands, folds: capture?.pose?.folds == true))
+        request.httpBody = try JSONSerialization.data(withJSONObject: setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think))
         let looked = seen, started = now, sent = request
         return AsyncThrowingStream { feed in
             var chosen = false
@@ -596,12 +810,12 @@ import Foundation
         let status: Int
         var fault: FlightFault {
             switch status {
-            case 400: .service("The model turned down its settings. Look under Your AI, Advanced.", by: "OpenRouter")
-            case 401: .account("OpenRouter didn’t accept the saved key. Connect it again.", at: "OpenRouter")
-            case 404: .service("No service on OpenRouter runs this model with these settings.", by: "OpenRouter")
-            case 402: .service("Your OpenRouter credit has run out.", by: "OpenRouter")
-            case 403: .service("This OpenRouter key isn’t allowed to use the model.", by: "OpenRouter")
-            default: FlightFault.service("OpenRouter couldn’t do that step.", by: "OpenRouter").traced("HTTP \(status)")
+            case 400: .service(L("The model turned down its settings. Look under Your AI, Advanced."), by: "OpenRouter")
+            case 401: .account(L("OpenRouter didn’t accept the saved key. Connect it again."), at: "OpenRouter")
+            case 404: .service(L("No service on OpenRouter runs this model with these settings."), by: "OpenRouter")
+            case 402: .service(L("Your OpenRouter credit has run out."), by: "OpenRouter")
+            case 403: .service(L("This OpenRouter key isn’t allowed to use the model."), by: "OpenRouter")
+            default: FlightFault.service(L("OpenRouter couldn’t do that step."), by: "OpenRouter").traced("HTTP \(status)")
             }
         }
     }
@@ -630,6 +844,7 @@ final class Meter: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     private var state: Bool?
     private var waiting = [CheckedContinuation<Bool, Never>]()
     init(open: Bool) { state = open ? true : nil }
+    var open: Bool { state == true }
     func pass() { end(true) }
     func shut() { end(false) }
     private func end(_ value: Bool) {
@@ -653,10 +868,11 @@ final class RouterEars: @unchecked Sendable {
     private let session = URLSession(configuration: .ephemeral)
     private(set) var mayRetry = true
 
-    init(key: String, model: RouterSetup.Ears) {
-        var request = URLRequest(url: URL(string: "wss://openrouter.ai/api/alpha/realtime?model=" + model.rawValue + Self.settings)!, timeoutInterval: 20)
+    init(key: String, model: RouterSetup.Ears, language: String? = nil) {
+        let spoken = language.map { "&language_code=" + $0 } ?? ""
+        var request = URLRequest(url: URL(string: "wss://openrouter.ai/api/alpha/realtime?model=" + model.rawValue + Self.settings + spoken)!, timeoutInterval: 20)
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        request.setValue("Mobile Dive", forHTTPHeaderField: "X-Title")
+        request.setValue("iOS Dive", forHTTPHeaderField: "X-Title")
         socket = session.webSocketTask(with: request)
         socket.maximumMessageSize = 1 << 20
     }
@@ -665,7 +881,7 @@ final class RouterEars: @unchecked Sendable {
         while true {
             let event = try await receive()
             if event["message_type"] as? String == "session_started" { return }
-            if (event["message_type"] as? String ?? "").contains("error") { throw FlightFault.service("OpenRouter turned down speech recognition.", by: "OpenRouter") }
+            if (event["message_type"] as? String ?? "").contains("error") { throw FlightFault.service(L("OpenRouter turned down speech recognition."), by: "OpenRouter") }
         }
     }
     func send(_ sound: Data) {
@@ -699,10 +915,10 @@ final class RouterEars: @unchecked Sendable {
         } catch {
             if error is CancellationError { throw error }
             switch (socket.response as? HTTPURLResponse)?.statusCode {
-            case 401: mayRetry = false; throw GlideError.account("OpenRouter didn’t accept the saved key. Connect it again.")
-            case 402: mayRetry = false; throw FlightFault.service("Your OpenRouter credit is too low. A call needs about $1 to start.", by: "OpenRouter")
-            case 403: mayRetry = false; throw FlightFault.service("This OpenRouter key isn’t allowed to use live speech.", by: "OpenRouter")
-            case 429: throw FlightFault.service("OpenRouter is busy. Wait a minute and try again.", by: "OpenRouter")
+            case 401: mayRetry = false; throw GlideError.account(L("OpenRouter didn’t accept the saved key. Connect it again."))
+            case 402: mayRetry = false; throw FlightFault.service(L("Your OpenRouter credit is too low. A call needs about $1 to start."), by: "OpenRouter")
+            case 403: mayRetry = false; throw FlightFault.service(L("This OpenRouter key isn’t allowed to use live speech."), by: "OpenRouter")
+            case 429: throw FlightFault.service(L("OpenRouter is busy. Wait a minute and try again."), by: "OpenRouter")
             default: throw error
             }
         }

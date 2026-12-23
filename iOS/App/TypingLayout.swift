@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// iOS interprets physical key positions using the active hardware layout.
@@ -10,6 +11,11 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
     static let preference = "flight.keyboardLayout"
     static let defaultID = "en-t-k0-osx"
     static let screen = Self(id: "screen", name: "On-screen keyboard", keys: [:])
+    /// While a Chinese keyboard is active, letters only become suggestions. Digits
+    /// arrive as they are, and everything else is pasted.
+    static let pinyin = Self(id: "zh-pinyin", name: "Chinese", keys: Dictionary(uniqueKeysWithValues: zip("1234567890".map(String.init), (0x1E...0x27).map { [UInt16($0)] })))
+    /// What a phone set to this language most likely types with.
+    static var usual: String { HomeLanguage.chinese ? pinyin.id : defaultID }
     static let layouts: [Self] = {
         guard let file = Bundle.main.url(forResource: "KeyboardLayouts", withExtension: "json"),
               let data = try? Data(contentsOf: file),
@@ -18,10 +24,10 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
     }()
 
     static func selected(_ id: String) -> Self {
-        layouts.first { $0.id == id } ?? screen
+        id == pinyin.id ? pinyin : layouts.first { $0.id == id } ?? screen
     }
     static var current: Self {
-        selected(UserDefaults.standard.string(forKey: preference) ?? defaultID)
+        selected(UserDefaults.standard.string(forKey: preference) ?? usual)
     }
 
     /// Keep a dead key and its base letter together. Never type a partial match.
@@ -39,13 +45,14 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
         if id == Self.screen.id {
             return "To type, tap the keys and suggestions of the keyboard on screen. If none shows, ask the owner to open it."
         }
-        return (id == Self.defaultID ? "" : "Text is typed on a \(name) keyboard. ") + "If text can't be typed, tap its keys on the keyboard on screen."
+        let how = id == Self.pinyin.id ? "A Chinese keyboard is active, so text is pasted."
+            : id == Self.defaultID ? "Text it can't type, such as Chinese or emoji, is pasted."
+            : "Text is typed on a \(name) keyboard, and what that doesn't have is pasted."
+        return how + " The phone may then ask whether to allow it: tap Allow Paste (允许粘贴), then check that the text is there before you send it. If text can't be entered, tap its keys on the keyboard on screen."
     }
-    /// Why a text wasn't typed. Nothing is typed unless all of it can be.
+    /// Why a text wasn't entered. Nothing is, unless all of it can be.
     func refusal(_ text: String) -> String {
-        let missing = text.precomposedStringWithCanonicalMapping.filter { $0 != "\n" && strokes(for: String($0)) == nil }
-        guard !missing.isEmpty else { return "This text can't be typed." }
-        let letters = missing.prefix(6).map(String.init).joined(separator: " ")
-        return "Nothing was typed. The \(name) keyboard doesn't have \(letters). Use plain letters if that is just as good, or tap the keys on screen."
+        if id == Self.screen.id { return "Nothing was typed. Tap the keys on screen." }
+        return text.utf8.count > 4000 ? "Nothing was typed. The text is too long, so send it in parts." : "This text can't be typed."
     }
 }

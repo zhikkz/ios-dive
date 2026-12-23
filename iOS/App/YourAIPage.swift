@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 
 /// Who runs the phone, and the choices that change how. Everything applies from
@@ -70,12 +71,12 @@ private struct MixSections: View {
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.ears")
             NavigationLink { AdvancedPage(setup: $setup) } label: {
-                FlightRow(title: "Advanced", note: setup.changes == 0 ? nil : "\(setup.changes) changed",
+                FlightRow(title: "Advanced", note: setup.changes == 0 ? nil : "\(L("%@ changed", setup.changes))",
                     icon: "slider.horizontal.3", hue: .lilac) { RowArrow() }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.advanced")
         }
-        FlightSection(footer: "ElevenLabs hears you. \(setup.hands.maker) sees your screen.") {
+        FlightSection(footer: "\(L("ElevenLabs hears you. %@ sees your screen.", setup.hands.maker))") {
             if let last {
                 FlightRow(title: "Last call", note: "\(words(last))", icon: "clock.fill", hue: .lilac)
             }
@@ -97,7 +98,7 @@ private struct MixSections: View {
     }
     /// What the choices above did for its owner, in numbers only.
     private func words(_ tally: RouterTally) -> String {
-        ["\(tally.requests) \(tally.requests == 1 ? "request" : "requests")", tally.each.map { ModelPrice.seconds($0) + " a step" }, ModelPrice.words(tally.dollars * 100)]
+        [L(tally.requests == 1 ? "%@ request" : "%@ requests", tally.requests), tally.each.map { L("%@ a step", ModelPrice.seconds($0)) }, ModelPrice.words(tally.dollars * 100)]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }
@@ -127,7 +128,7 @@ private struct Tradeoff: View {
             if setup.hands.passed != nil {
                 HStack(alignment: .top, spacing: 10) {
                     Fact(value: setup.hands.pace.map(ModelPrice.seconds), label: "a step")
-                    Fact(value: setup.hands.passed.map { "\($0) of \(RouterModel.trials)" }, label: "tests passed")
+                    Fact(value: setup.hands.passed.map { L("%@ of %@", $0, RouterModel.trials) }, label: "tests passed")
                     Fact(value: setup.hands.each.map(ModelPrice.words), label: "a request")
                 }
             }
@@ -155,9 +156,9 @@ private struct Fact: View {
 }
 enum ModelPrice {
     static func words(_ cents: Double) -> String {
-        cents < 1 ? "under 1¢" : cents < 100 ? "\(Int(cents.rounded()))¢" : (cents / 100).formatted(.currency(code: "USD"))
+        cents < 1 ? L("under 1¢") : cents < 100 ? L("%@¢", Int(cents.rounded())) : (cents / 100).formatted(.currency(code: "USD"))
     }
-    static func seconds(_ value: Double) -> String { "\(value.formatted(.number.precision(.fractionLength(1)))) s" }
+    static func seconds(_ value: Double) -> String { L("%@ s", value.formatted(.number.precision(.fractionLength(1)))) }
 }
 private extension RouterModel {
     var each: Double? { cents.map { $0 / 10 } }
@@ -216,8 +217,8 @@ private struct HandsPage: View {
         Pick(title: "\(model.name)", note: "\(facts(model))", chosen: model.id == hands.id) { hands = model }
     }
     private func facts(_ model: RouterModel) -> String {
-        [model.maker, model.pace.map(ModelPrice.seconds), model.passed.map { "\($0) of \(RouterModel.trials)" },
-         model.each.map { (model.pace == nil && $0 >= 1 ? "about " : "") + ModelPrice.words($0) }]
+        [model.maker, model.pace.map(ModelPrice.seconds), model.passed.map { L("%@ of %@", $0, RouterModel.trials) },
+         model.each.map { model.pace == nil && $0 >= 1 ? L("about %@", ModelPrice.words($0)) : ModelPrice.words($0) }]
             .compactMap { $0 }.joined(separator: " · ")
     }
 }

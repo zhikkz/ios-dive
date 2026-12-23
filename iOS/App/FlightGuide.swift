@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import SwiftUI
 import UIKit
 
@@ -28,50 +29,50 @@ struct FlightGuide: View {
     private var title: String {
         if device.pairing || device.busy { return device.title }
         if let fault { return fault.title }
-        if repair && !busy { return "Pair this iPhone again" }
-        if model.signingIn { return "Finish signing in" }
+        if repair && !busy { return L("Pair this iPhone again") }
+        if model.signingIn { return L("Finish signing in") }
         if let t = model.supportStep.title { return t }
-        if model.phase == .stopping { return model.status.isEmpty ? "Finishing up" : "Checking controls" }
-        if model.phase != .idle { return "Checking controls" }
-        if !device.paired { return device.title.isEmpty ? "Your iPhone, by voice" : device.title }
-        if verified { return "Controls verified" }
-        return "Check this iPhone"
+        if model.phase == .stopping { return model.status.isEmpty ? L("Finishing up") : L("Checking controls") }
+        if model.phase != .idle { return L("Checking controls") }
+        if !device.paired { return device.title.isEmpty ? L("Your iPhone, by voice") : device.title }
+        if verified { return L("Controls verified") }
+        return L("Check this iPhone")
     }
     private var subtitle: String {
         if device.pairing || device.busy { return device.info }
         if let fault { return fault.message }
         if repair && !busy {
             return
-                "iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your ChatGPT sign-in stays in place."
+                L("iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your ChatGPT sign-in stays in place.")
         }
-        if model.signingIn { return "Return here after approving in Safari." }
-        if offer { return "One small download lets Skydive tap, type and switch apps." }
-        if busy { return model.status.isEmpty ? "Keep Mobile Dive open." : model.status }
+        if model.signingIn { return L("Return here after approving in Safari.") }
+        if offer { return L("One small download lets Skydive tap, type and switch apps.") }
+        if busy { return model.status.isEmpty ? L("Keep iOS Dive open.") : model.status }
         if !device.paired {
             return device.info.isEmpty
-                ? "Ask Skydive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started."
+                ? L("Ask Skydive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started.")
                 : device.info
         }
         if complete {
-            return "Try a tap here, or finish setup and start talking to Skydive."
+            return L("Try a tap here, or finish setup and start talking to Skydive.")
         }
         if verified {
-            return model.brain.routed ? "Connect OpenRouter to use your own models." : "Connect ChatGPT to use Skydive."
+            return model.brain.routed ? L("Connect OpenRouter to use your own models.") : L("Connect ChatGPT to use Skydive.")
         }
-        return "You’re paired. Let’s make sure Skydive can control your iPhone."
+        return L("You’re paired. Let’s make sure Skydive can control your iPhone.")
     }
     private var note: String {
         if busy { return "" }
         if fault != nil { return "" }
-        if repair { return "Approve Mobile Dive in Settings → Privacy & Security → Developer Mode." }
-        let files = "Setup may download 20.5\u{00A0}MB and send device details to Apple."
-        if !device.paired { return "Pairing stays on your iPhone. " + files }
-        if offer { return "20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup." }
+        if repair { return L("Approve iOS Dive in Settings → Privacy & Security → Developer Mode.") }
+        let files = L("Setup may download 20.5\u{00A0}MB and send device details to Apple.")
+        if !device.paired { return L("Pairing stays on your iPhone. ") + files }
+        if offer { return L("20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup.") }
         if verified && !model.signedIn {
-            return "Independent app. Sign-in may say Codex."
+            return L("Independent app. Sign-in may say Codex.")
         }
-        if complete { return "You’ll approve the mic and screen before each call." }
-        return "Uses a local VPN, which may disconnect yours. " + files
+        if complete { return L("You’ll approve the mic and screen before each call.") }
+        return L("Uses a local VPN, which may disconnect yours. ") + files
     }
     var body: some View {
         GeometryReader { bounds in
@@ -166,9 +167,9 @@ struct FlightGuide: View {
                     info("What it is", "iphone", .sky,
                         "Apple’s Developer Disk Image adds the controls Skydive needs. Use it only if you’re authorized to use Apple’s developer tools.")
                     info("Where it comes from", "arrow.down", .mint,
-                        "Mobile Dive downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
+                        "iOS Dive downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
                     info("What Apple receives", "lock.shield.fill", .lilac,
-                        "For signing, Mobile Dive sends device identifiers directly to Apple. Your screen and microphone stay private during setup.")
+                        "For signing, iOS Dive sends device identifiers directly to Apple. Your screen and microphone stay private during setup.")
                 }
                 Button("Check again") {
                     recheck = true
@@ -249,7 +250,7 @@ struct FlightGuide: View {
         device.dismissFault()
         model.checkConnection()
     }
-    private func button(_ label: String, _ id: String, secondary: Bool = false, action: @escaping () -> Void)
+    private func button(_ label: LocalizedStringKey, _ id: String, secondary: Bool = false, action: @escaping () -> Void)
         -> some View
     {
         Button(action: action) {
@@ -282,14 +283,14 @@ private struct SetupSteps: View {
                     }
                     .frame(width: 22, height: 22)
                     if !type.isAccessibilitySize {
-                        Text(name).font(.footnote.weight(.semibold)).foregroundStyle(now ? FlightPalette.ink : FlightPalette.detail)
+                        Text(L(name)).font(.footnote.weight(.semibold)).foregroundStyle(now ? FlightPalette.ink : FlightPalette.detail)
                             .fixedSize()
                     }
                 }
             }
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
-        .accessibilityElement(children: .ignore).accessibilityLabel(finished ? "Setup complete" : "Step \(step) of 3")
+        .accessibilityElement(children: .ignore).accessibilityLabel(finished ? L("Setup complete") : L("Step %@ of 3", step))
     }
 }
 

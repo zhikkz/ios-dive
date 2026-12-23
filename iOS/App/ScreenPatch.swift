@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import CoreGraphics
 import Foundation
 import ImageIO
@@ -48,7 +49,8 @@ enum ScreenPatch {
         return cells >= 3
     }
 
-    static func photo(_ image: CGImage, tall: Int = 1024, quality: Double = 0.75) -> (data: Data, width: Int, height: Int)? {
+    /// `cross` marks a spot, as fractions of the screen from its top left corner.
+    static func photo(_ image: CGImage, tall: Int = 1024, quality: Double = 0.75, cross: CGPoint? = nil) -> (data: Data, width: Int, height: Int)? {
         let ratio = min(1, Double(tall) / Double(max(image.width, image.height)))
         let width = Int(Double(image.width) * ratio), height = Int(Double(image.height) * ratio)
         guard width > 0, height > 0,
@@ -56,10 +58,27 @@ enum ScreenPatch {
                                       space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.noneSkipLast.rawValue) else { return nil }
         context.interpolationQuality = .high
         context.draw(image, in: CGRect(x: 0, y: 0, width: width, height: height))
+        if let cross { mark(cross, in: context, CGSize(width: width, height: height)) }
         guard let small = context.makeImage() else { return nil }
         let data = NSMutableData()
         guard let target = CGImageDestinationCreateWithData(data, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(target, small, [kCGImageDestinationLossyCompressionQuality: quality] as CFDictionary)
         return CGImageDestinationFinalize(target) ? (data as Data, width, height) : nil
+    }
+    /// Thin, with a gap in the middle, so what is under it can still be read.
+    private static func mark(_ spot: CGPoint, in context: CGContext, _ size: CGSize) {
+        // Core Graphics counts from the bottom.
+        let x = spot.x * size.width, y = (1 - spot.y) * size.height, long = max(size.width, size.height) * 0.018, gap = long * 0.35
+        let lines = CGMutablePath()
+        for (u, v) in [(1.0, 0.0), (-1.0, 0.0), (0.0, 1.0), (0.0, -1.0)] {
+            lines.move(to: CGPoint(x: x + u * gap, y: y + v * gap))
+            lines.addLine(to: CGPoint(x: x + u * long, y: y + v * long))
+        }
+        for (color, width) in [(CGColor(red: 1, green: 1, blue: 1, alpha: 0.9), 5.0), (CGColor(red: 1, green: 0, blue: 0.1, alpha: 1), 2.5)] {
+            context.addPath(lines)
+            context.setStrokeColor(color)
+            context.setLineWidth(width)
+            context.strokePath()
+        }
     }
 }
