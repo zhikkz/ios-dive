@@ -33,44 +33,31 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/native
       - run: bash Tests/Flight/Applications.sh
   mac:
-    name: Apple frameworks
+    # One job, because Macs with this Xcode are scarce and three would wait for each other.
+    name: Mac and Chinese screens
     runs-on: xcode-27
-    timeout-minutes: 30
+    timeout-minutes: 90
     steps:
       - uses: actions/checkout@v5
       - run: sudo xcode-select -s /Applications/Xcode_27.3.app
-      - run: make test
-  app:
-    name: App without signing
-    runs-on: xcode-27
-    timeout-minutes: 60
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
-      - run: |
+      - name: Apple frameworks
+        run: make test
+      - name: Tools for building
+        run: |
           command -v xcodegen || brew install xcodegen
           rustup toolchain install 1.95.0 --profile minimal
           rustup target add --toolchain 1.95.0 aarch64-apple-ios
-      - run: xcodebuild -downloadComponent MetalToolchain
-      - run: FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
-      - name: Build for iPhone
+          xcodebuild -downloadComponent MetalToolchain
+      - name: App without signing
         run: |
+          FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
           xcodebuild -project build/TestFlight/src/iOSDive.xcodeproj -scheme iOSDive -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/Derived CODE_SIGNING_ALLOWED=NO build > build/app.log 2>&1 \
             || { grep -E 'error:|BUILD FAILED' build/app.log | sort -u | head -40; exit 1; }
           app=build/Derived/Build/Products/Release-iphoneos/iOSDive.app
           test -s "$app/zh-Hans.lproj/Localizable.strings"
           plutil -lint "$app"/zh-Hans.lproj/*.strings
-  stills:
-    name: Chinese screens
-    runs-on: xcode-27
-    timeout-minutes: 45
-    steps:
-      - uses: actions/checkout@v5
-      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
-      - run: command -v xcodegen || brew install xcodegen
-      - run: xcodebuild -downloadComponent MetalToolchain
-      - name: Take stills in the simulator
+      - name: Chinese screens
         run: |
           runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-27-" in r["identifier"]][-1])')
           FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
