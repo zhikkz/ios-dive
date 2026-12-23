@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 #if !targetEnvironment(simulator)
 #error("Never build the isolated Flight doubles on a device")
 #endif
@@ -69,6 +70,8 @@ enum RouterProbe {
     @Published var needsPairing=false
     private var didRepair=false
     private var didFail=false
+    /// The guide checks the connection by itself, which would clear the fault to show.
+    private var frozen=false
     @Published var installedHere=false
     @Published var checked=false
     var checking=false
@@ -86,6 +89,7 @@ enum RouterProbe {
             UserDefaults.standard.set(false, forKey:"flight.completedSetup")
             fault = FlightFault.all.first { state == "fault-\($0.code)" }
             precondition(fault != nil, "Unknown fault")
+            frozen = true
             if fault?.fix == .prepare { supportStep = .offer }
             return
         }
@@ -131,6 +135,7 @@ enum RouterProbe {
 
     func pairingChanged(){if needsPairing {didRepair=true}; fault=nil; needsPairing=false;readyForLogin=false;checked=false;supportStep = .idle}
     func checkConnection(){
+        if frozen {return}
         fault=nil
         if !didRepair && ProcessInfo.processInfo.arguments.contains("--test-repair") {
             needsPairing=true;fault = .pairingRejected

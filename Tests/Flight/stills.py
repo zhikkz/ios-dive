@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Reads the stills of the Chinese app back: python3 Tests/Flight/stills.py <folder>
 
-Fails when a page shows little Chinese, or a text that has a translation in
-English. Prints every line for a person to look at, and marks those that were
+Fails when a page shows little Chinese, the same as another page, or a text
+that has a translation in English. Prints every line for a person to look at, and marks those that were
 cut off or touch the side. Needs Pillow and Tesseract with chi_sim. Apple's own
 recognition doesn't run on GitHub's virtual Macs.
 """
@@ -19,6 +19,8 @@ root = pathlib.Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(root / "Tools"))
 table = __import__("strings-check")
 FEWEST = 8
+# The report itself stays in English, for whoever looks into it.
+REPORT = {"developermode", "pairingservice"}
 
 
 def signs(text):
@@ -54,7 +56,7 @@ def main(folder):
         sys.exit(f"There are no stills in {folder}")
     pairs = [(table.plain(key), table.plain(value)) for key, value in table.read(root / "iOS/App/zh-Hans.lproj/Localizable.strings")]
     english = [letters(key) for key, value in pairs if key != value]
-    failed = False
+    failed, pages = False, {}
     for still in stills:
         picture = ImageOps.grayscale(Image.open(still).convert("RGB"))
         # White on a dark button is only read the other way round.
@@ -63,15 +65,17 @@ def main(folder):
         seen += [line for line in other if signs(line[0]) > 1 and line[0] not in read or signs(line[0]) == 0 and len(letters(line[0])) >= 12 and letters(line[0]) not in letters(read)]
         count = sum(signs(line[0]) for line in seen)
         # Short ones may be a name, like OpenRouter.
-        left = [text for text, *_ in seen if signs(text) == 0 and len(letters(text)) >= 12
+        left = [text for text, *_ in seen if signs(text) == 0 and len(letters(text)) >= 12 and letters(text) not in REPORT
                 and any(letters(text) in key and len(letters(text)) > 0.6 * len(key) for key in english)]
         cut = [text for text, *_ in seen if re.search(r"(…|\.\.\.?)$", text)]
         side = [text for text, start, end in seen if signs(text) > 1 and (start < picture.width * 0.012 or end > picture.width * 0.988)]
-        good = count >= FEWEST and not left
+        # A page that shows the same as another isn't the one that was asked for.
+        twin = pages.setdefault("".join(text for text, *_ in seen if signs(text)), still.stem)
+        good = count >= FEWEST and not left and twin == still.stem
         failed = failed or not good
         print(f"{'ok  ' if good else 'FAIL'} {still.stem}: {count} Chinese characters")
         print("     " + " | ".join(line[0] for line in seen))
-        for name, found in (("Still English", left), ("Cut off", cut), ("At the side", side)):
+        for name, found in (("Same as", [twin] if twin != still.stem else []), ("Still English", left), ("Cut off", cut), ("At the side", side)):
             if found:
                 print(f"     {name}: " + " | ".join(found))
     sys.exit(failed)
