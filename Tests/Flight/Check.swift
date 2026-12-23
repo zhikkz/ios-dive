@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import XCTest
 
 @MainActor final class UI: XCTestCase {

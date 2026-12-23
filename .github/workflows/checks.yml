@@ -62,7 +62,6 @@ jobs:
           runtime=$(xcrun simctl list runtimes --json | python3 -c 'import json,sys; print([r["identifier"] for r in json.load(sys.stdin)["runtimes"] if r["isAvailable"] and ".iOS-27-" in r["identifier"]][-1])')
           FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
             bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-31 report
-          swift Tests/Flight/Stills.swift build/TestFlight/bright/qa/stills.*/screenshots
       - if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -71,3 +70,16 @@ jobs:
             build/TestFlight/bright/qa/*/screenshots/*.png
             build/TestFlight/bright/qa/*/build.log
           if-no-files-found: ignore
+  stills:
+    name: Read the Chinese screens
+    needs: mac
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: chinese-screens
+          path: stills
+      - run: sudo apt-get update -q && sudo apt-get install -yq tesseract-ocr tesseract-ocr-chi-sim python3-pil
+      - run: python3 Tests/Flight/stills.py stills

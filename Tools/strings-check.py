@@ -98,4 +98,5 @@ def main():
     print(f"Passed {len(table)} translated texts")
 
 
-main()
+if __name__ == "__main__":
+    main()
