@@ -833,7 +833,7 @@ enum Input {
     /// What fingers do: a tap, a swipe, a pinch placed.
     Touch(Vec<Touch>),
     Type(Vec<Stroke>),
-    Paste(String),
+    Paste(String, u64),
     Button(u64, u64, u64),
     AppSwitcher,
     Spotlight,
@@ -966,7 +966,20 @@ pub unsafe extern "C" fn rr_device_type_layout(device: *mut RRDevice, words: *co
 #[no_mangle]
 pub unsafe extern "C" fn rr_device_paste(device: *mut RRDevice, text: *const c_char) -> *mut c_char {
     let text = (!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_str().ok()).flatten();
-    unsafe { run(device, text.map(|t| Input::Paste(t.to_string())).ok_or("bad text".to_string())) }
+    unsafe { run(device, text.map(|t| Input::Paste(t.to_string(), KEY_V)).ok_or("bad text".to_string())) }
+}
+
+/// The same with the key that has V on the device's own keyboard layout, such as Dvorak.
+/// # Safety
+/// Same as rr_device_paste.
+#[no_mangle]
+pub unsafe extern "C" fn rr_device_paste_key(device: *mut RRDevice, text: *const c_char, key: u16) -> *mut c_char {
+    let text = (!text.is_null()).then(|| unsafe { CStr::from_ptr(text) }.to_str().ok()).flatten();
+    let input = text.ok_or("bad text".to_string()).and_then(|t| match layout_strokes(&[key])?.first() {
+        Some(&Stroke { usage, shift: false, option: false }) => Ok(Input::Paste(t.to_string(), usage)),
+        _ => Err("invalid keyboard stroke".into()),
+    });
+    unsafe { run(device, input) }
 }
 
 /// # Safety
@@ -1324,7 +1337,7 @@ fn input_time(input: &Input) -> Duration {
         Input::Touch(steps) => steps.iter().map(|s| if let Touch::Wait(ms) = s { *ms } else { 0 }).sum(),
         Input::Type(strokes) => strokes.len() as u64 * 200,
         // Sent once for each kind of text it is put in as (three), at 50 KB/s at least.
-        Input::Paste(text) => 5_000 + text.len() as u64 * 3 / 50,
+        Input::Paste(text, _) => 5_000 + text.len() as u64 * 3 / 50,
         Input::Button(_, _, hold) => *hold,
         Input::AppSwitcher => 200,
         Input::Spotlight => 80,
@@ -1772,14 +1785,14 @@ fn app_switcher() -> [Step; 7] {
 async fn send(link: &mut Link, input: &Input) -> Result<(), String> {
     match input {
         Input::Touch(steps) => touch(link, steps).await,
-        Input::Paste(text) => {
+        Input::Paste(text, key) => {
             // The text goes onto the device's pasteboard, then Command-V as a keyboard would press it.
             let mut board = PasteboardServiceClient::connect_rsd(&mut link.handle, &mut link.handshake)
                 .await.map_err(|e| format!("pasteboard service: {e:?}"))?;
             board.set_text(text, GENERAL_PASTEBOARD).await.map_err(|e| format!("pasteboard: {e:?}"))?;
             press(link, &[
-                Step::Key(LEFT_COMMAND, ButtonState::Down), Step::Key(KEY_V, ButtonState::Down),
-                Step::Key(KEY_V, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up),
+                Step::Key(LEFT_COMMAND, ButtonState::Down), Step::Key(*key, ButtonState::Down),
+                Step::Key(*key, ButtonState::Up), Step::Key(LEFT_COMMAND, ButtonState::Up),
             ]).await
         }
         Input::Type(strokes) => press(link, &type_steps(strokes)).await,
@@ -3064,8 +3077,8 @@ mod tests {
         assert_eq!(input_time(&long), ten + Duration::from_secs(400));   // 2000 keys at 200 ms each
         assert!(input_time(&Input::Type(layout_strokes(&[0x04; 5]).unwrap())) < DEADLINE);
         // A paste is sent three times over: 1 MiB is 3 MiB, at 50 KB/s.
-        assert!(input_time(&Input::Paste("x".repeat(1 << 20))) > Duration::from_secs(60));
-        assert!(input_time(&Input::Paste("a few words".into())) < Duration::from_secs(16));
+        assert!(input_time(&Input::Paste("x".repeat(1 << 20), KEY_V)) > Duration::from_secs(60));
+        assert!(input_time(&Input::Paste("a few words".into(), KEY_V)) < Duration::from_secs(16));
     }
 
     /// A call that starts a stream ends by its steps' own limits, each of which stops what it

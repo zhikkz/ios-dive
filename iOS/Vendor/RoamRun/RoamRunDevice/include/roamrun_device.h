@@ -147,6 +147,8 @@ char *rr_device_type_layout(RRDevice *device, const uint16_t *words, size_t coun
  * Paste" is pressed on the device (look at a frame, and tap it if that is wanted).
  */
 char *rr_device_paste(RRDevice *device, const char *text);
+/** The same, for a hardware layout that has V on another key: its usage, 0x19 on most. */
+char *rr_device_paste_key(RRDevice *device, const char *text, uint16_t key);
 
 /** Presses a hardware button: "home", "lock", "volume-up" or "volume-down". */
 char *rr_device_button(RRDevice *device, const char *name);

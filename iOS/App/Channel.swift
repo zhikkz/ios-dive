@@ -88,7 +88,7 @@ enum Gesture:Codable, Equatable {
         case let .tap(x,y):return good(x,y)
         case let .drag(x,y,u,v,d):return good(x,y) && good(u,v) && (0.15...0.65).contains(d) && (x != u || y != v)
         case .text(let s):return !LaunchName.reserved(s) && (1...128).contains(s.utf8.count) && !s.unicodeScalars.contains{CharacterSet.controlCharacters.contains($0)}
-        case .paste(let s):return !LaunchName.reserved(s) && (1...4000).contains(s.utf8.count) && !s.unicodeScalars.contains{$0 != "\n" && $0 != "\u{200D}" && CharacterSet.controlCharacters.contains($0)}
+        case .paste(let s):return !LaunchName.reserved(s) && (1...4000).contains(s.utf8.count) && !s.unicodeScalars.contains{$0 != "\n" && $0 != "\t" && $0.properties.generalCategory == .control}
         case .open(let name):return LaunchName.valid(name)
         case .home,.spotlight,.switcher,.enter,.erase:return true
         }

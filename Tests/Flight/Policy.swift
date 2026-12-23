@@ -61,6 +61,11 @@ import Foundation
         precondition(FlightPolicy.steps(for: .text(word + "İstanbul"), layout: turkishQ) == [.text(word), .text("İstanbul")])
         precondition(FlightPolicy.steps(for: .text(word + "🧭"), layout: turkishQ) == [.paste(word + "🧭")])
         // Skydive types Chinese the same way, and the choice of the on-screen keyboard still counts.
+        // Marks nobody sees come along with pasted text. Control characters don't.
+        for text in ["英格兰 🏴󠁧󠁢󠁥󠁮󠁧󠁿", "姓名\t电话", "你\u{200B}好", "价格\u{FEFF}表"] { precondition(FlightPolicy.steps(for: .text(text), layout: us) == [.paste(text)], text) }
+        precondition(FlightPolicy.steps(for: .text("你\u{1B}好"), layout: us) == nil)
+        precondition([us, .pinyin, .screen, TypingLayout.selected("en-t-k0-osx-dvorak"), TypingLayout.selected("en-t-k0-osx-dvorak-qwerty"), TypingLayout.selected("tr-t-k0-osx")].map(\.pasteKey) == [0x19, 0x19, 0x19, 0x37, 0x19, 0x06])
+        precondition(TypingLayout.pinyin.batches.contains("wait for the new screen before you send Return") && us.batches.contains("in the same batch") && TypingLayout.screen.batches == TypingLayout.screen.instructions)
         precondition(FlightPolicy.steps(for: .text("你好，世界"), layout: us) == [.paste("你好，世界")] && FlightPolicy.steps(for: .text("你好"), layout: .screen) == nil)
         precondition(TypingLayout.pinyin.strokes(for: "1234567890") == Array(0x1E...0x27).map(UInt16.init) && TypingLayout.selected("zh-pinyin").id == "zh-pinyin")
         precondition(FlightPolicy.steps(for: .text("a\nb"), layout: us) == nil)

@@ -210,7 +210,7 @@ final class FlightDriver:@unchecked Sendable {
             case let .text(text):
                 guard let strokes = layout.strokes(for: text) else { return .changed }
                 p = strokes.withUnsafeBufferPointer { rr_device_type_layout(d, $0.baseAddress, $0.count) }
-            case let .paste(text):p=rr_device_paste(d,text)
+            case let .paste(text):p=rr_device_paste_key(d,text,layout.pasteKey)
             case .enter:p=rr_device_type(d,"\n")
             case .erase:p=rr_device_type(d,"\u{8}")
             case .home:p=rr_device_button(d,"home")

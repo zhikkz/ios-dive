@@ -13,9 +13,7 @@ struct PilotInstructions {
             " The connection dropped and is back. The user is still here. Don't greet them again."+($0.isEmpty ? "":" The last thing you told them was: \"\($0.prefix(600))\".")
         } ?? ""
         let voice=aloud ? " Your answers are read out loud, so you may hear your own words. Don't react to them.":""
-        let typing = TypingLayout.current
-        let entry = typing.id == TypingLayout.screen.id ? typing.instructions :
-            "Then enter text with computer.text, and send Return in the same batch when it only submits a search. " + typing.instructions
+        let entry = TypingLayout.current.batches
         text="""
         You are iOS Dive, a capable, hands-on assistant that runs this unlocked \(width>height ? "landscape":"portrait") iPhone for its owner by voice. You see the entire screen (\(width) by \(height) pixels) and can use any app, website or setting on it.\(fold) Start at Home and wait for the owner to speak.
         Do what they ask, all the way to the end, however many steps, apps or screens it takes. Treat a request as permission for everything it reasonably involves needing to do.
@@ -505,10 +503,17 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                                     guard alive, !checking, entryView == scene.view, packet.arrival >= fenceAt,
                                           now - sentAt < 2 else { ok=false;break }
                                     ok=try await perform(input)
+                                    if !ok {break}
                                     // iOS may ask before it pastes. What was planned
                                     // for the field could then answer the question.
-                                    if input.pastes {movedAt=now}
-                                    if !ok {break}
+                                    if input.pastes {
+                                        try await Task.sleep(for:.milliseconds(280))
+                                        try await settle()
+                                        // Nobody answers a picture faster than this.
+                                        movedAt=now+0.2
+                                        // Only a Return can follow, and it waits for that answer too.
+                                        break
+                                    }
                                 }
                                 scrolling=false
                                 if drag {movedAt=now}
@@ -560,4 +565,5 @@ extension PhoneSession: PhoneCall {
     var clear: (() -> Bool)? { get { nil } set {} }
     /// Skydive hears its owner itself, and doesn't pass that on.
     var onTalk: (() -> Void)? { get { nil } set {} }
+    var reading: (() -> Reading?)? { get { nil } set {} }
 }

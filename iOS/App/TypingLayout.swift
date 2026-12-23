@@ -40,6 +40,19 @@ struct TypingLayout: Decodable, Identifiable, Sendable {
         return result.isEmpty ? nil : result
     }
 
+    /// The key that pastes together with Command. iOS looks for V on the layout in
+    /// use, or where it is on a US keyboard if the layout has none, such as Russian.
+    var pasteKey: UInt16 {
+        guard id != "en-t-k0-osx-dvorak-qwerty", let key = strokes(for: "v"), key.count == 1, key[0] < 0x100 else { return 0x19 }
+        return key[0]
+    }
+    /// How Skydive enters text, which sends several steps at once.
+    var batches: String {
+        if id == Self.screen.id { return instructions }
+        return "Then enter text with computer.text" + (id == Self.pinyin.id ? ". It is pasted, so wait for the new screen before you send Return. "
+            : ", and send Return in the same batch when it only submits a search and the keyboard has every character. ") + instructions
+    }
+
     /// Goes into the prompt, so it stays short.
     var instructions: String {
         if id == Self.screen.id {
