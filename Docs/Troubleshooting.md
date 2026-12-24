@@ -160,10 +160,11 @@ Another VPN or a VPN rule may be holding the connection.
 
 **The local VPN stopped**
 
-Something turned off iOS Dive Local while it was in use. That’s usually another VPN reconnecting.
+The VPN that iOS Dive was using turned off. That’s usually another VPN reconnecting.
 
 1. Turn off Connect On Demand for your other VPN, or disconnect it for now.
-2. Tap Try again.
+2. If iOS Dive was sharing your own VPN, connect that one again.
+3. Tap Try again.
 
 To keep your VPN connected instead, see [Keep your own VPN](#keep-your-own-vpn).
 

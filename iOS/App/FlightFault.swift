@@ -83,8 +83,9 @@ extension FlightFault {
                 "Turn off Connect On Demand for any VPN that keeps coming back.",
                 "Tap Try again."])
     static let vpnLost = Self(code: 22, title: "The local VPN stopped",
-        message: "Something turned off iOS Dive Local while it was in use. That’s usually another VPN reconnecting.",
+        message: "The VPN that iOS Dive was using turned off. That’s usually another VPN reconnecting.",
         steps: ["Turn off Connect On Demand for your other VPN, or disconnect it for now.",
+                "If iOS Dive was sharing your own VPN, connect that one again.",
                 "Tap Try again."])
     static let vpnStop = Self(code: 23, title: "Turn off the local VPN",
         message: "iOS Dive couldn’t confirm that iOS Dive Local is off.",

@@ -157,6 +157,7 @@ enum RouterProbe {
         }
         fault=nil;installedHere=true; supportStep = .idle;checked=true;readyForLogin=true
     }
+    var elsewhere = false
     func foreground() {}
     func locked() { stop() }
     func start() {

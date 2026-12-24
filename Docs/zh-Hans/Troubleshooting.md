@@ -174,10 +174,11 @@ iOS 需要你批准添加 iOS Dive Local。它只会让这台 iPhone 连接自�
 
 **本地 VPN 断开了**
 
-iOS Dive Local 在使用中被关闭了，通常是因为另一个 VPN 重新连接。
+iOS Dive 正在使用的 VPN 断开了，通常是因为另一个 VPN 重新连接。
 
 1. 关闭另一个 VPN 的“按需连接”，或者先断开它。
-2. 轻点“重试”。
+2. 如果 iOS Dive 当时共用的是你自己的 VPN，请重新连接它。
+3. 轻点“重试”。
 
 如果不想断开你的 VPN，请参阅[让你自己的 VPN 保持连接](#keep-your-own-vpn)。
 

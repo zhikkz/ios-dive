@@ -39,8 +39,9 @@
 "Turn off Connect On Demand for any VPN that keeps coming back." = "如果某个 VPN 总是自动重连，请关闭它的“按需连接”。";
 "Tap Try again." = "轻点“重试”。";
 "The local VPN stopped" = "本地 VPN 断开了";
-"Something turned off iOS Dive Local while it was in use. That’s usually another VPN reconnecting." = "iOS Dive Local 在使用中被关闭了，通常是因为另一个 VPN 重新连接。";
+"The VPN that iOS Dive was using turned off. That’s usually another VPN reconnecting." = "iOS Dive 正在使用的 VPN 断开了，通常是因为另一个 VPN 重新连接。";
 "Turn off Connect On Demand for your other VPN, or disconnect it for now." = "关闭另一个 VPN 的“按需连接”，或者先断开它。";
+"If iOS Dive was sharing your own VPN, connect that one again." = "如果 iOS Dive 当时共用的是你自己的 VPN，请重新连接它。";
 "Turn off the local VPN" = "请关闭本地 VPN";
 "iOS Dive couldn’t confirm that iOS Dive Local is off." = "iOS Dive 无法确认 iOS Dive Local 已经关闭。";
 "In Settings → General → VPN & Device Management → VPN, turn off iOS Dive Local." = "在“设置 → 通用 → VPN 与设备管理 → VPN”中关闭 iOS Dive Local。";

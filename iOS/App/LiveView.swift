@@ -113,9 +113,14 @@ struct LiveView: View {
             .toolbar(.hidden, for: .navigationBar)
             // The touch probe requires its window's root controller to be free
             // of presented controllers. Push it only after the sheet is gone.
-            // The test has its own messages. Coming back to it from LocalDevVPN must
-            // not start what the main page was waiting for.
-            .onChange(of: showTest) { if showTest, model.fault != nil { model.dismissError() } }
+            .onChange(of: showTest) {
+                // Coming back to the test must not start what this page waits for.
+                model.elsewhere = showTest
+                // The test asks for the same VPN by itself. Every other message stays.
+                if showTest, let fault = model.fault, fault == .routeOff, !fault.steps.contains(FlightFault.restoreStep) {
+                    model.dismissError()
+                }
+            }
             .navigationDestination(isPresented: $showTest) {
                 FlightView(model: setup)
                     .navigationTitle("Test one tap")

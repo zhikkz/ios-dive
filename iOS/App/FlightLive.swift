@@ -36,6 +36,8 @@ import AVFAudio
     private enum Follow {case retry, prepare, start}
     private var follow:Follow?
     private var tries=0, prepared=false, resume=false, wanted=false
+    /// The tap test covers the main page, and has the phone to itself.
+    var elsewhere=false
     /// A process iOS named as in front while this app was active.
     private var stranger:Int32?
     private var rejoins=0, spoken=0
@@ -105,7 +107,7 @@ import AVFAudio
         if phase == .live {voice.prepare()}
         guard phase == .idle,!signingIn else {return}
         account.restoreIfNeeded();signedIn=connected
-        if let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
+        if !elsewhere,let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
     }
     /// The phone locked. iOS closes its controls and the screen with it.
     func locked(){
