@@ -28,6 +28,6 @@ Text your keyboard layout can't type, such as Chinese, is pasted. **That replace
 
 Reports hold connection states, times and counts. They leave out recordings, screenshots, typed text and names of people or apps. They leave the phone only if you send them. Notification previews can show answers on the Lock Screen. Change that in iPhone Settings.
 
-To remove everything, open Settings in the app. Under **Account and privacy** tap **Remove pairing**, which also deletes the local VPN, and sign out. Then revoke trust under Developer Mode and delete the app.
+To remove everything, open Settings in the app. Under **Account and privacy** tap **Remove pairing**, which also deletes the local VPN. Then tap **Remove address and key**, or **Sign out** with OpenRouter and ChatGPT. This covers the AI in use, so choose each one you ever connected under **Your AI** and repeat it. Then revoke trust under Developer Mode and delete the app. Deleting the app alone can leave keys in the Keychain.
 
 Questions: [open an issue](https://github.com/zhikkz/ios-dive/issues/new), without private details.

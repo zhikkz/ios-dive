@@ -25,6 +25,8 @@ struct OwnForm: View {
     @State private var key = ""
     @State private var model = RouterSetup.own?.hands.id ?? ""
     @State private var kept = RouterSetup.own?.server.flatMap { OwnVault.read($0) == nil ? nil : $0.origin }
+    /// The server that the key in the field is for. It is never sent to another.
+    @State private var typedFor: String?
     @State private var offered: [String]?
     @State private var state = Note.none
     /// What the last test tried, for "Save anyway".
@@ -83,9 +85,15 @@ struct OwnForm: View {
             }
         }
         .frame(maxWidth: 370).frame(maxWidth: .infinity)
-        .onDisappear { work?.cancel() }
-        .onChange(of: address) { offered = nil; changed() }
-        .onChange(of: key) { offered = nil; changed() }
+        .onDisappear { work?.cancel(); UIApplication.shared.isIdleTimerDisabled = false }
+        // Auto-Lock would end a test while a computer at home loads its model.
+        .onChange(of: busy) { _, busy in UIApplication.shared.isIdleTimerDisabled = busy }
+        .onChange(of: address) {
+            if let typedFor, let origin = server?.origin, origin != typedFor { key = "" }
+            offered = nil
+            changed()
+        }
+        .onChange(of: key) { typedFor = key.isEmpty ? nil : server?.origin; offered = nil; changed() }
         .onChange(of: model) { changed() }
     }
     /// Where requests will go, exactly, or what is wrong with the address.
@@ -122,6 +130,7 @@ struct OwnForm: View {
 
     /// The key to use now. Nil keeps the saved one.
     private func typedKey() throws -> String? {
+        if !key.isEmpty { typedFor = server?.origin }
         guard let clean = OwnServer.key(key) else { throw Trouble(words: L("That doesn’t look like a key. Copy it again.")) }
         return clean.isEmpty && hasKey ? nil : clean
     }
@@ -136,7 +145,7 @@ struct OwnForm: View {
             work = Task {
                 let found: [String]
                 do { found = try await RouterCatalog.names(at: server, key: key) } catch {
-                    if !Task.isCancelled { state = .trouble(L("Couldn’t reach %@.", server.host)) }
+                    if !Task.isCancelled { state = .trouble((error as? RouterReply.Broken).map { FlightFault.declined(by: server.host, status: $0.status, words: $0.words).message } ?? L("Couldn’t reach %@.", server.host)) }
                     return
                 }
                 guard !Task.isCancelled else { return }
@@ -188,6 +197,7 @@ struct OwnForm: View {
         do {
             if let trouble = save(setup, try typedKey()) { state = .trouble(trouble) } else {
                 tried = nil
+                kept = setup.server.flatMap { OwnVault.read($0) == nil ? nil : $0.origin }
                 state = .saved(words)
             }
         } catch { state = .trouble((error as? Trouble)?.words ?? "") }

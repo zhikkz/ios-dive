@@ -200,7 +200,11 @@ enum RouterCatalog {
     static func names(at server: OwnServer, key: String?) async throws -> [String] {
         var request = URLRequest(url: server.address("models"), timeoutInterval: 10)
         if let key, !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        return OwnServer.models(try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()).0)
+        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight())
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        if [404, 405, 501].contains(status) { return [] }
+        guard status == 200 else { throw RouterReply.Broken(status: status, words: OwnServer.reason(data)) }
+        return OwnServer.models(data)
     }
     /// Only models that can see a picture and answer with steps.
     static func read(_ data: Data) -> [RouterModel] {

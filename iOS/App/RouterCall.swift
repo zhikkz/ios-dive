@@ -56,14 +56,14 @@ import Foundation
     private var changedAt = 0.0, seenAt = 0.0, seen = [UInt8]()
     /// Tests with a slow camera wait longer.
     var slack = 1.0
-    private var pump: Task<Void, Never>?
+    private var pump: Task<Void, Never>?, warming: Task<Void, Never>?
     private var line = CallLine()
     private var asked: (id: UUID, yes: Bool?)?
 
     /// Everything said and done, in words. Pictures are never kept.
     private(set) var history = [[String: Any]]()
     private var work: Task<Void, Never>?
-    private var workedAt = 0.0, ignored = false, strikes = 0
+    private var workedAt = 0.0, ignored = false, tries = Patience(), made = 0
     /// Speech that wasn't meant for it doesn't count.
     var busyAt: Double { work == nil ? workedAt : now }
     /// A request that started before the owner's pause was long enough to be sure.
@@ -163,6 +163,7 @@ import Foundation
         active = false
         microphone.stop()
         pump?.cancel(); pump = nil
+        warming?.cancel(); warming = nil
         work?.cancel(); work = nil
         settleGuesses()
         halted?.sure.cancel(); halted = nil
@@ -216,6 +217,8 @@ import Foundation
         let reading = reading?(), aloud = reading?.ago == 0
         /// What the owner said, without the words of the voice.
         var own = words, alone = true
+        /// 停 at the end of other words, while somebody else goes on talking.
+        var late = false
         // Whoever starts after the voice has ended isn't its echo.
         if let reading, reading.leaks, began < now - reading.ago + 0.5 {
             // An answer that repeats an earlier part of the question, once it is over.
@@ -243,6 +246,10 @@ import Foundation
                     return
                 }
             }
+        } else if busy, !SpeechCue.stops(own), let last = heard.latest, SpeechCue.stops(last) {
+            // The work ends now. The whole sentence is still read when it is over.
+            guard heard.final else { halt(last, sure: false); return }
+            late = true
         }
         // To stop can't wait for the end of a sentence, for a model or for anything else.
         if SpeechCue.stops(own) {
@@ -282,6 +289,7 @@ import Foundation
             line.moved()
             halted?.sure.cancel(); halted = nil
             goOn()
+            if late { wind { $0.unfinished = nil } }
             if let quick, quick.core == core || PhoneMove.instant(own) == quick.gesture {
                 self.quick = nil
                 quick.gate.pass()
@@ -495,6 +503,15 @@ import Foundation
         var talked = false
         var actedAt: Double?, restarts = 0
         var circles = LoopWatch(), circle: Int?, touched: CGPoint?
+        /// Whether anything was tried on the phone, an answer needs more room,
+        /// one came back empty, and the owner knows that this takes longer.
+        var acted = false, roomy = false, blank = false, told = false
+        func giveUp(_ note: String, _ words: String) {
+            keep()
+            history.append(["role": "assistant", "content": note])
+            tell(words)
+            finished = true
+        }
         for turn in 0..<50 {
             guard active, !Task.isCancelled else { return }
             // After one start-over the screen has to rest, or a long animation
@@ -503,7 +520,7 @@ import Foundation
             guard let picture = await picture(after: actedAt, tap: touched, circle: circle) else { try? await Task.sleep(for: .milliseconds(100)); continue }
             let asked = now, looked = seen
             var marks = [LoopWatch.Mark]()
-            var steps = [Step](), outcomes = [Outcome](), text = "", first = 0.0
+            var steps = [Step](), outcomes = [Outcome](), text = "", first = 0.0, ended = ""
             var moved = 0.0, jumped = false, patience = 0.0, over = false
             func act(_ index: Int) async -> Bool {
                 guard !steps[index].done else { return true }
@@ -530,20 +547,18 @@ import Foundation
                 return true
             }
             do {
-                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, think: circle != nil && deep) {
+                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, think: circle != nil && deep, roomy: roomy) {
                     if let words = piece.text { text += words }
+                    if let why = piece.ended { ended = why }
                     for call in piece.calls {
                         // Some servers leave out the id, and then don't take it back empty.
-                        while steps.count <= call.index { steps.append(Step(id: "step_\(turn)_\(steps.count)")) }
+                        while steps.count <= call.index { made += 1; steps.append(Step(id: String(format: "step%05d", made))) }
                         // A new step means the one before is complete.
                         for index in 0..<call.index { guard await act(index) else { return } }
                         if let id = call.id, !id.isEmpty { steps[call.index].id = id }
                         steps[call.index].name += call.name ?? ""
                         steps[call.index].arguments += call.arguments ?? ""
-                        if steps[call.index].arguments.hasSuffix("}"),
-                           (try? JSONSerialization.jsonObject(with: Data(steps[call.index].arguments.utf8))) != nil {
-                            guard await act(call.index) else { return }
-                        }
+                        if RouterReply.object(steps[call.index].arguments) != nil { guard await act(call.index) else { return } }
                     }
                 }
                 for index in steps.indices { guard await act(index) else { return } }
@@ -558,8 +573,6 @@ import Foundation
                 // Its owner is told below, or the same screen is tried again.
                 if circle != nil { deep = false }
                 errors += 1
-                // Waiting a minute, again and again, helps nobody.
-                strikes += setup.server != nil && (error as? URLError)?.code == .timedOut ? 5 : 1
                 counters["hands-failed", default: 0] += 1
                 let refusal = error as? Refusal
                 onTrouble?("hands \(refusal?.status ?? (error as NSError).code)")
@@ -567,15 +580,37 @@ import Foundation
                 if let refusal, let next = setup.server?.after(refusal.status, refusal.words) {
                     setup.server = next
                     if RouterSetup.own?.server?.base == next.base { RouterSetup.own?.server = next }
-                    if steps.isEmpty { continue }
+                    if outcomes.isEmpty { continue }
                 }
-                // Worth asking again. A refused key or used-up credit isn't.
-                if refusal.map({ [401, 402, 403].contains($0.status) || setup.server != nil && (400..<500).contains($0.status) && ![408, 409, 425, 429].contains($0.status) }) == true || strikes > 8 { mayRejoin = false; finished = true; onError?(refused(refusal, last: error)); return }
-                try? await Task.sleep(for: .milliseconds(300))
-                if steps.isEmpty { continue }
+                // It has no room for a longer answer either.
+                if roomy, outcomes.isEmpty, let refusal, [400, 422].contains(refusal.status) {
+                    guard await gate.wait(), active, !Task.isCancelled else { return }
+                    giveUp("I ran out of room and did nothing.", L("The model used up its answer on thinking. Turn thinking off under Your AI, Advanced."))
+                    return
+                }
+                let late = (error as? URLError)?.code == .timedOut
+                guard let pause = tries.pause(own: setup.server != nil, status: refusal?.status, after: refusal?.after, late: late, at: now) else {
+                    // A lost connection may come back with a new call on the same screen.
+                    mayRejoin = refusal == nil && !(late && setup.server != nil)
+                    finished = true
+                    onError?(refused(refusal, last: error))
+                    return
+                }
+                if Patience.busy(refusal?.status), !told, gate.open, tries.waited(at: now) > 2.5 { told = true; tell(L("The model isn’t ready yet. I’ll keep trying.")) }
+                try? await Task.sleep(for: .seconds(pause))
+                if outcomes.isEmpty { continue }
             }
             restarts = 0
-            strikes = 0
+            tries.worked()
+            if !outcomes.isEmpty { acted = true }
+            let cut = ended == "length"
+            if cut { counters["cut", default: 0] += 1 }
+            // Half a thought isn't an answer, and neither is nothing at all.
+            if steps.isEmpty, cut && !roomy || !cut && !acted && !blank && RouterReply.spoken(text).isEmpty {
+                if cut { roomy = true } else { blank = true }
+                continue
+            }
+            if cut { roomy = true }
             guard await gate.wait(), active, !Task.isCancelled else { return }
             keep()
             let said = RouterReply.spoken(text)
@@ -585,14 +620,17 @@ import Foundation
             if turn == 0 { requests += 1; firsts.append((first == 0 ? now : first) - quietAt) } else if before > 0 { paces.append((first == 0 ? now : first) - before) }
             before = first == 0 ? now : first
             if steps.isEmpty {
+                if cut { giveUp("I ran out of room and did nothing.", L("The model used up its answer on thinking. Turn thinking off under Your AI, Advanced.")); return }
+                if said.isEmpty, !acted { giveUp("I gave no answer and did nothing.", L("The model gave no answer. Please say it again.")); return }
                 // Plain words are an answer too.
                 history.append(["role": "assistant", "content": said.isEmpty ? "Done." : said])
                 if !said.isEmpty, !talked { tell(said) }
                 finished = true
                 return
             }
-            history.append(["role": "assistant", "content": said, "tool_calls": steps.map {
-                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": $0.arguments.isEmpty ? "{}" : $0.arguments]] as [String: Any]
+            // Only steps with a result, because each needs one. The rest never fully arrived.
+            history.append(["role": "assistant", "content": said, "tool_calls": steps.prefix(outcomes.count).map {
+                ["id": $0.id, "type": "function", "function": ["name": $0.name, "arguments": RouterReply.whole($0.arguments)]] as [String: Any]
             }])
             done = []
             for outcome in outcomes {
@@ -813,8 +851,8 @@ import Foundation
 
     /// With `watch`, a screen that moves on ends this with `Moved`, so a new
     /// picture can go out at once instead of an answer to an old one.
-    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false) throws -> AsyncThrowingStream<RouterReply.Piece, Error> {
-        var request = try setup.ask(setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think), key: key, within: patience)
+    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false, roomy: Bool = false) throws -> AsyncThrowingStream<RouterReply.Piece, Error> {
+        var request = try setup.ask(setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think, roomy: roomy), key: key, within: patience)
         request.networkServiceType = .responsiveData
         let looked = seen, started = now, sent = request
         return AsyncThrowingStream { feed in
@@ -829,7 +867,7 @@ import Foundation
                         #if DEBUG
                         self?.timings.append("HTTP \(status) " + String(decoding: reply.prefix(600), as: UTF8.self))
                         #endif
-                        throw Refusal(status: status, words: OwnServer.reason(reply))
+                        throw Refusal(status: status, words: OwnServer.reason(reply), after: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
                     }
                     var reader = RouterReply()
                     for try await line in bytes.lines {
@@ -890,6 +928,8 @@ import Foundation
     struct Refusal: Error {
         let status: Int
         var words = ""
+        /// Seconds the server asked to wait.
+        var after: Double?
         var fault: FlightFault {
             switch status {
             case 400: .service(L("The model turned down its settings. Look under Your AI, Advanced."), by: "OpenRouter")
@@ -917,7 +957,14 @@ import Foundation
         body["stream"] = false
         body[server.without.contains(.length) ? "max_completion_tokens" : "max_tokens"] = 1
         guard let request = try? setup.ask(body, key: key, within: 120) else { return }
-        Task.detached { _ = try? await http.data(for: request, delegate: Straight()) }
+        // Some say at once that they are still loading.
+        warming = Task { [weak self] in
+            for _ in 0..<20 {
+                guard self?.active == true, !Task.isCancelled, let (_, answer) = try? await http.data(for: request, delegate: Straight()),
+                      (answer as? HTTPURLResponse)?.statusCode == 503 else { return }
+                try? await Task.sleep(for: .seconds(4))
+            }
+        }
     }
 }
 extension FlightFault {

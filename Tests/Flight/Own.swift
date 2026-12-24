@@ -9,6 +9,7 @@ enum RouterVault { static func read() -> String? { nil } }
         addresses()
         requests()
         replies()
+        patience()
         turns()
         print("Passed own addresses, requests, replies and sentences")
     }
@@ -107,6 +108,16 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(bare.calls[0]!.arguments == #"{"x":5}"# && bare.calls[1]!.name == "reply" && bare.calls[1]!.arguments == #"{"text":"ok"}"#)
         // All at once, from a server that doesn't stream.
         precondition(read([#"{"choices":[{"message":{"content":"Hi","tool_calls":[{"id":"a","function":{"name":"tap","arguments":"{}"}}]}}]}"#]).calls[0]!.name == "tap")
+        // Every step with the same number, a number below zero, and a name that comes with each part.
+        let same = read([event(#"{"tool_calls":[{"index":0,"id":"a","function":{"name":"tap","arguments":"{}"}}]}"#), event(#"{"tool_calls":[{"index":0,"id":"b","function":{"name":"reply","arguments":"{"}}]}"#), event(#"{"tool_calls":[{"index":0,"function":{"arguments":"}"}}]}"#)])
+        precondition(same.calls.count == 2 && same.calls[0]!.name == "tap" && same.calls[1]! == ("b", "reply", "{}"))
+        let below = read([event(#"{"tool_calls":[{"index":-1,"function":{"name":"tap","arguments":"{}"}}]}"#), event(#"{"tool_calls":[{"index":3,"id":"x","function":{"name":"reply","arguments":"{}"}}]}"#)])
+        precondition(below.calls.keys.sorted() == [0, 1])
+        let often = read([event(#"{"tool_calls":[{"index":0,"id":"a","function":{"name":"tap","arguments":"{\"x\":"}}]}"#), event(#"{"tool_calls":[{"index":0,"id":"a","function":{"name":"tap","arguments":"5}"}}]}"#), event(#"{"tool_calls":[{"index":0,"id":"a","function":{"name":"tap","arguments":""}}]}"#)])
+        precondition(often.calls.count == 1 && often.calls[0]! == ("a", "tap", #"{"x":5}"#))
+        precondition(RouterReply.whole(#"{"text":"a"#) == "{}" && RouterReply.whole("") == "{}" && RouterReply.whole(#"{"x":5}"#) == #"{"x":5}"#)
+        var ending = RouterReply()
+        precondition((try! ending.read(#"data: {"choices":[{"delta":{},"finish_reason":"length"}]}"#))?.ended == "length")
         var reader = RouterReply()
         do { _ = try reader.read(#"data: {"error":{"message":"out of memory","code":"503"}}"#); preconditionFailure() } catch { precondition(error as? RouterReply.Broken == .init(status: 503, words: "out of memory")) }
         precondition((try? reader.read(#"data: {"error":null,"choices":[{"delta":{"content":"ok"}}]}"#))??.text == "ok")
@@ -119,32 +130,79 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(RouterReply.spoken("<think>Hm.</think>\n好了。") == "好了。" && RouterReply.spoken("<think>Hm.") == "" && RouterReply.spoken("Hm.</think>Done.") == "Done." && RouterReply.spoken(" Done. ") == "Done.")
     }
 
+    /// What is worth asking again, and for how long.
+    static func patience() {
+        func lasts(_ own: Bool, _ status: Int?, late: Bool = false, after: Double? = nil, proven: Bool = false) -> (tries: Int, seconds: Double) {
+            var patience = Patience(), now = 100.0, tries = 1
+            if proven { patience.worked() }
+            while let pause = patience.pause(own: own, status: status, after: after, late: late, at: now) { now += pause; tries += 1; precondition(tries < 200) }
+            return (tries, now - 100)
+        }
+        for own in [true, false] {
+            for status in [401, 402, 403] { precondition(lasts(own, status, proven: true).tries == 1) }
+            precondition((85...100).contains(lasts(own, 503).seconds) && (85...115).contains(lasts(own, 429, after: 30).seconds))
+            precondition((18...24).contains(lasts(own, nil).seconds) && lasts(own, 500).tries == 9)
+        }
+        precondition(lasts(true, nil, late: true).tries == 2)
+        precondition(lasts(true, 400).tries == 1 && lasts(true, 404).tries == 1 && lasts(true, 400, proven: true).tries == 4 && lasts(false, 400).tries == 9)
+    }
+
     static func turns() {
         // 打开微信, a breath, and done. Nobody waits longer than needed.
         var turn = SpeechTurn()
         precondition(turn.step(at: 1, loud: 0, sound: 0.5) == .wait)
-        precondition(turn.hear("打开", final: false, through: 1, at: 1) && !turn.hear("打开", final: false, through: 1.1, at: 1.1) && turn.hear("打开微信", final: false, through: 1.4, at: 1.5))
+        precondition(turn.hear("打开", final: false, from: 0.6, through: 1, at: 1) && !turn.hear("打开", final: false, from: 0.7, through: 1.1, at: 1.1) && turn.hear("打开微信", final: false, from: 1, through: 1.4, at: 1.5))
         precondition(turn.step(at: 1.8, loud: 1.45, sound: 1.8) == .wait)
         precondition(turn.step(at: 2.06, loud: 1.45, sound: 2) == .settle(through: 2) && turn.step(at: 2.1, loud: 1.45, sound: 2.1) == .wait)
         // The last words come with the answer.
-        precondition(turn.hear("打开微信。", final: true, through: 1.9, at: 2.15))
-        turn.answered(at: 2.16)
+        precondition(turn.hear("打开微信。", final: true, from: 1.5, through: 1.9, at: 2.15))
+        turn.answered(through: 2, at: 2.16)
         precondition(turn.step(at: 2.2, loud: 1.45, sound: 2.2) == .wait && turn.step(at: 2.3, loud: 1.45, sound: 2.3) == .done("打开微信。"))
         // What still arrives about it is old, and the next sentence begins empty.
-        precondition(!turn.hear("微信", final: true, through: 2, at: 2.4) && turn.words.isEmpty)
-        precondition(turn.hear("停", final: false, through: 3, at: 3) && turn.words == "停")
+        precondition(!turn.hear("微信", final: true, from: 1.6, through: 2, at: 2.4) && turn.words.isEmpty)
+        precondition(turn.hear("停", final: false, from: 2.6, through: 3, at: 3) && turn.words == "停")
         // An unfinished sentence gets more time.
         var open = SpeechTurn()
-        _ = open.hear("打开微信给", final: false, through: 1, at: 1)
+        _ = open.hear("打开微信给", final: false, from: 0.6, through: 1, at: 1)
         precondition(open.step(at: 1.9, loud: 1, sound: 1.9) == .wait && open.step(at: 2.25, loud: 1, sound: 2.2) == .settle(through: 2.2))
         // Without an answer it goes on by itself. Several phrases are one sentence.
         precondition(open.step(at: 3, loud: 1, sound: 3) == .wait && open.step(at: 3.8, loud: 1, sound: 3.8) == .done("打开微信给"))
         var long = SpeechTurn()
-        _ = long.hear("打开地图，", final: true, through: 1, at: 1)
-        _ = long.hear("搜咖啡", final: false, through: 2, at: 2)
+        _ = long.hear("打开地图，", final: true, from: 0.6, through: 1, at: 1)
+        _ = long.hear("搜咖啡", final: false, from: 1.6, through: 2, at: 2)
         precondition(long.words == "打开地图，搜咖啡")
         // Loud all the time: only the words can tell.
         precondition(long.step(at: 3.5, loud: 3.5, sound: 3.5) == .wait && long.step(at: 3.85, loud: 3.85, sound: 3.8) == .settle(through: 3.8))
+        // The recognizer took its guess back. That is the end of it, once.
+        var none = SpeechTurn()
+        _ = none.hear("帮我看看", final: false, from: 0.5, through: 1, at: 1)
+        precondition(none.hear("", final: false, from: 0.5, through: 1.2, at: 1.3) && none.step(at: 1.5, loud: 1, sound: 1.5) == .wait)
+        precondition(none.step(at: 1.95, loud: 1, sound: 1.9) == .done("") && none.step(at: 9, loud: 1, sound: 9) == .wait)
+        // A late answer about the last sentence says nothing about this one.
+        var late = SpeechTurn()
+        _ = late.hear("打开微信", final: false, from: 0.5, through: 1, at: 1)
+        precondition(late.step(at: 1.8, loud: 1, sound: 1.8) == .settle(through: 1.8) && late.step(at: 3.35, loud: 1, sound: 3.3) == .done("打开微信"))
+        _ = late.hear("给老婆", final: false, from: 3, through: 3.5, at: 3.6)
+        precondition(late.step(at: 4.3, loud: 3.5, sound: 4.3) == .settle(through: 4.3))
+        late.answered(through: 1.8, at: 4.35)
+        precondition(late.step(at: 4.5, loud: 3.5, sound: 4.5) == .wait && late.hear("给老婆发消息", final: true, from: 3, through: 4.2, at: 4.6))
+        late.answered(through: 4.3, at: 4.6)
+        precondition(late.step(at: 4.75, loud: 3.5, sound: 4.7) == .done("给老婆发消息"))
+        // Words after the end belong to the next sentence, and only to that.
+        var next = SpeechTurn()
+        _ = next.hear("打开微信", final: false, from: 0.5, through: 1, at: 1)
+        precondition(next.step(at: 1.7, loud: 1, sound: 1.7) == .settle(through: 1.7) && next.hear("打开微信。", final: true, from: 0.5, through: 1.6, at: 1.8))
+        precondition(!next.hear("停", final: false, from: 1.9, through: 2.3, at: 1.85) && next.latest == "打开微信。")
+        next.answered(through: 1.7, at: 1.8)
+        precondition(next.step(at: 1.95, loud: 1.9, sound: 2.3) == .done("打开微信。") && next.words == "停" && next.latest == "停")
+        // Somebody who never pauses.
+        var endless = SpeechTurn(), ended = [String]()
+        for index in 0..<120 {
+            let at = Double(index) * 0.5
+            _ = endless.hear("新闻\(index)，", final: true, from: at, through: at + 0.5, at: at + 0.5)
+            if case .done(let text) = endless.step(at: at + 0.5, loud: at + 0.5, sound: at + 0.5) { ended.append(text) }
+        }
+        precondition(ended.count == 2 && ended[0].hasPrefix("新闻0，") && ended[1].hasPrefix("新闻41，") && endless.latest == "新闻119，", "\(ended.map(\.count))")
         for (wanted, preferred, names) in [
             (nil, ["zh-Hans-CN", "en-CN"], ["zh-Hans-CN", "zh-CN"]), ("zh", ["en-US", "zh-Hant-TW"], ["zh-Hant-TW", "zh-TW"]), ("en", ["zh-Hans-CN", "en-GB"], ["en-GB", "en-US"]),
             ("zh", ["en-US"], ["zh", "zh-CN"]), (nil, [], ["en-US"]), (nil, ["yue-Hant-HK"], ["yue-Hant-HK", "yue-CN", "zh-HK"]), (nil, ["fr-CA"], ["fr-CA", "fr"]),

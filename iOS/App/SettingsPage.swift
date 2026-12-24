@@ -88,7 +88,7 @@ struct SettingsPage: View {
                         link: FlightFault.guide)
                 }
             }
-            SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: signOut)
+            SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: { signOut(); own = .own })
             FlightSection(title: "About") {
                 Outside(title: "GitHub", note: "zhikkz/ios-dive", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
                     link: URL(string: "https://github.com/zhikkz/ios-dive")!)

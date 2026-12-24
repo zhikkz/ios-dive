@@ -25,22 +25,28 @@ enum RouterProbe {
             return done(await ask(setup, key: key).0, setup)
         }
         // Servers disagree on a few settings, and say so one at a time.
-        var setup = setup, last = (Outcome.missed, OwnServer?.none)
-        for _ in 0...OwnServer.Setting.allCases.count {
-            last = await ask(setup, key: given ?? OwnVault.read(server))
-            guard let next = last.1 else { break }
-            setup.server = next
+        var setup = setup, patience = Patience()
+        while true {
+            let (outcome, next, busy) = await ask(setup, key: given ?? OwnVault.read(server))
+            if let next { setup.server = next; continue }
+            // Some answer at once that they are still loading the model.
+            guard let busy, !Task.isCancelled, let pause = patience.pause(own: true, status: busy.status, after: busy.after, at: ProcessInfo.processInfo.systemUptime) else { return done(outcome, setup) }
+            try? await Task.sleep(for: .seconds(pause))
         }
-        return done(last.0, setup)
     }
     private static func done(_ outcome: Outcome, _ setup: RouterSetup) -> (Outcome, RouterSetup) {
         var setup = setup
-        if case .turned(let pixels, _) = outcome { setup.tuning.pixels = pixels }
+        if case .turned(let pixels, _) = outcome {
+            // What a model of one's own does is known only from here. It isn't a
+            // choice of its owner, who could take that back without knowing.
+            if setup.server != nil { setup.hands.pixels = pixels; setup.tuning.pixels = nil } else { setup.tuning.pixels = pixels }
+        }
         return (outcome, setup)
     }
-    /// With a server that would answer once a setting is left out, also that server.
-    private static func ask(_ setup: RouterSetup, key: String?) async -> (Outcome, OwnServer?) {
-        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return (.missed, nil) }
+    /// With a server that would answer once a setting is left out, also that server,
+    /// and what one said that may only need time.
+    private static func ask(_ setup: RouterSetup, key: String?) async -> (Outcome, OwnServer?, RouterCall.Refusal?) {
+        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return (.missed, nil, nil) }
         let hands = setup.fitted, size = (Double(photo.width), Double(photo.height))
         // Streamed like in a call, because some servers can't do that with tools.
         let body = setup.body([["role": "user", "content": [
@@ -48,18 +54,22 @@ enum RouterProbe {
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
         ] as [[String: Any]]]], hands: hands, folds: false)
         // A computer at home may have to load the model first.
-        guard let request = try? setup.ask(body, key: key, within: setup.server == nil ? 30 : 180) else { return (.missed, nil) }
+        guard let request = try? setup.ask(body, key: key, within: setup.server == nil ? 30 : 180) else { return (.missed, nil, nil) }
         let start = ContinuousClock.now, data: Data, response: URLResponse
         do { (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()) } catch {
-            guard let server = setup.server, (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil) }
+            guard let server = setup.server, (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil, nil) }
             let fault = FlightFault.silent(server, error)
-            return (.failed(([fault.message] + fault.steps.prefix(server.near ? 3 : 1)).joined(separator: " ")), nil)
+            return (.failed(([fault.message] + fault.steps.prefix(server.near ? 3 : 1)).joined(separator: " ")), nil, nil)
         }
         let spent = (ContinuousClock.now - start) / .seconds(1)
-        func turned(_ status: Int, _ words: String) -> (Outcome, OwnServer?) {
-            if let server = setup.server { return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words)) }
+        func turned(_ status: Int, _ words: String) -> (Outcome, OwnServer?, RouterCall.Refusal?) {
+            if let server = setup.server {
+                let after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+                return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words),
+                        Patience.busy(status) ? .init(status: status, words: words, after: after) : nil)
+            }
             // OpenRouter names the setting that didn't fit.
-            return (.failed(words.isEmpty ? RouterCall.Refusal(status: status).fault.message : L("OpenRouter says: %@", words)), nil)
+            return (.failed(words.isEmpty ? RouterCall.Refusal(status: status).fault.message : L("OpenRouter says: %@", words)), nil, nil)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { return turned(status, OwnServer.reason(data)) }
@@ -72,12 +82,12 @@ enum RouterProbe {
                 }
             }
         } catch let broken as RouterReply.Broken { return turned(broken.status, broken.words) } catch {}
-        guard !name.isEmpty else { return (.idle, nil) }
+        guard !name.isEmpty else { return (.idle, nil, nil) }
         func right(_ pixels: Bool) -> Bool {
             guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: pixels ? size : (1000, 1000)) else { return false }
             return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
         }
-        return (right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels, seconds: spent) : .missed, nil)
+        return (right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels, seconds: spent) : .missed, nil, nil)
     }
 
     /// Where a key is, as fractions of the screen. The six is off center, so

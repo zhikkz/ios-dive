@@ -60,16 +60,18 @@ final class PhoneEars: Listener, @unchecked Sendable {
     var addresses = [String](), refuses: (String) -> Bool = { _ in false }
     /// Other requests, and whether nobody is at that address.
     var others = [URLRequest](), away = false
-    enum Reply { case say(String), step(String, String), fail(Int), refuse(Int, String), hang }
+    /// `raw` is one event as a server sends it, and `drop` breaks the connection after what came before.
+    enum Reply { case say(String), step(String, String), fail(Int), refuse(Int, String), hang, offline, raw(String), drop }
     static func words(_ name: String) async throws -> HeardWords {
         guard let desk = all[name] else { throw URLError(.cannotConnectToHost) }
         let line = !desk.heard.isEmpty ? desk.heard.removeFirst() : try await withCheckedThrowingContinuation { desk.listeners.append($0) }
         let event = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
-        return HeardWords(text: event["text"] as! String, final: event["message_type"] as? String == "committed_transcript", finished: event["turn_probability"] as? Double ?? 0)
+        return HeardWords(text: event["text"] as! String, final: event["message_type"] as? String == "committed_transcript", finished: event["turn_probability"] as? Double ?? 0, latest: event["latest"] as? String)
     }
 
-    func hear(_ text: String, final: Bool = false, finished: Double = 0) {
-        let body: [String: Any] = ["message_type": final ? "committed_transcript" : "partial_transcript", "text": text, "turn_probability": finished]
+    func hear(_ text: String, final: Bool = false, finished: Double = 0, latest: String? = nil) {
+        var body: [String: Any] = ["message_type": final ? "committed_transcript" : "partial_transcript", "text": text, "turn_probability": finished]
+        body["latest"] = latest
         push(String(decoding: try! JSONSerialization.data(withJSONObject: body), as: UTF8.self))
     }
     func push(_ line: String) { if listeners.isEmpty { heard.append(line) } else { listeners.removeFirst().resume(returning: line) } }
@@ -80,7 +82,11 @@ final class PhoneEars: Listener, @unchecked Sendable {
         return (parts.first?["text"] as? String ?? "") + " " + String(decoding: picture, as: UTF8.self)
     }
     func messages(_ index: Int) -> [[String: Any]] { asked.indices.contains(index) ? asked[index]["messages"] as? [[String: Any]] ?? [] : [] }
-    func request(_ index: Int) -> String { messages(index).last { $0["role"] as? String == "user" && $0["content"] is String }?["content"] as? String ?? "" }
+    func request(_ index: Int) -> String {
+        let said = messages(index).filter { $0["role"] as? String == "user" }.map { $0["content"] }
+        // For a server of one's own, the words and the picture are one message.
+        return said.last { $0 is String } as? String ?? said.compactMap { ($0 as? [[String: Any]])?.first?["text"] as? String }.last { $0.hasPrefix("The owner says") } ?? ""
+    }
     func story(_ index: Int) -> String { messages(index).dropFirst().compactMap { $0["content"] as? String }.joined(separator: " | ") }
 }
 
@@ -96,6 +102,7 @@ class URLResponse: @unchecked Sendable {}
 final class HTTPURLResponse: URLResponse, @unchecked Sendable {
     let statusCode: Int
     init(_ statusCode: Int) { self.statusCode = statusCode }
+    func value(forHTTPHeaderField name: String) -> String? { nil }
 }
 final class URLSessionTask {}
 protocol URLSessionTaskDelegate {}
@@ -152,6 +159,7 @@ final class URLSession: @unchecked Sendable {
         }
         try await Task.sleep(for: .seconds(replies == nil ? 60 : delay))
         if case .hang? = replies?.first { throw URLError(.timedOut) }
+        if case .offline? = replies?.first { throw URLError(.notConnectedToInternet) }
         if case .refuse(let status, let words)? = replies?.first {
             let reply = try! JSONSerialization.data(withJSONObject: ["error": ["message": words]])
             return (AsyncBytes(lines: AsyncThrowingStream { $0.finish() }, all: Array(reply)), HTTPURLResponse(status))
@@ -163,7 +171,9 @@ final class URLSession: @unchecked Sendable {
                 switch reply {
                 case .say(let words): delta["content"] = words
                 case .step(let name, let arguments): delta["tool_calls"] = [["index": index, "id": "s\(index)", "function": ["name": name, "arguments": arguments]] as [String: Any]]
-                case .fail, .refuse, .hang: break
+                case .raw(let event): feed.yield("data: " + event); continue
+                case .drop: feed.finish(throwing: URLError(.networkConnectionLost)); return
+                case .fail, .refuse, .hang, .offline: break
                 }
                 feed.yield("data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [["delta": delta]]]), as: UTF8.self))
             }

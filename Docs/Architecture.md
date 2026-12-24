@@ -74,9 +74,9 @@ Setup begins with a model of the owner's own. Use something else offers `RouterP
 
 `OwnServer` reads the address its owner typed. It adds what is missing, removes `/chat/completions`, and refuses plain http outside the owner's network, this phone itself and the address of the local tunnel. `app.yml` has the same private ranges as exceptions for App Transport Security, so iOS refuses the rest too. `Tests/Flight/Network.sh` tries both in a simulator. Redirects aren't followed, and `OwnVault` keeps each key under the server it was typed for, so no other one gets it.
 
-- **Listening.** `PhoneEars` gives the shared microphone to the recognizer of iOS, on the phone. It reports words but not the end of a sentence, so `SpeechTurn` decides that from rest, quiet and unfinished phrases.
+- **Listening.** `PhoneEars` gives the shared microphone to the recognizer of iOS, on the phone. It reports words but not the end of a sentence, so `SpeechTurn` decides that from rest, quiet and unfinished phrases. Where somebody talks without a pause, such as on television, a sentence ends after 20 seconds, and a stop word counts at the end of any phrase.
 - **Asking.** Only settings every server knows are sent. If one is turned down by name, it is worded differently or left out, for good. A request is never sent twice to save time, because a computer at home would work on both.
-- **Waiting.** A near server first gets the manual without a picture, so the model is loaded and has read it before the first sentence. Before a call greets its owner, it checks that something answers. A server that stays silent twice ends the call.
+- **Waiting.** A near server first gets the manual without a picture, so the model is loaded and has read it before the first sentence. Before a call greets its owner, it checks that something answers. A server that stays silent twice ends the call. One that is still loading, or was asked too often, gets 90 seconds, and a lost connection 20.
 
 Its address, its name for the model and its own words are shown to its owner, but stay out of the report.
 

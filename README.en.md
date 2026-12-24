@@ -19,7 +19,7 @@ iOS Dive runs on the iPhone itself, without a computer in between. It is a modif
 - **“Mhm” doesn't interrupt.** Small sounds and “okay” leave the work alone, unless it had asked you something.
 - **It waits while you talk.** The next step holds until you finish, for up to six seconds. If your words were for somebody else, it goes on where it left off.
 - **It starts thinking earlier.** Once the recognized words rest and the room is quiet, a request goes out. Until you have really finished, it only opens an app you named or does a whole simple command such as 返回. Nothing else touches the phone.
-- **It doesn't go in circles.** Three taps without effect, or the same two or three pages over and over, and the model is told to try another way and thinks one level harder. A tap that changed nothing is marked with a red cross in the next picture.
+- **It doesn't go in circles.** Three taps without effect, or the same two or three pages over and over, and the model is told to try another way. On OpenRouter it also thinks one level harder. A tap that changed nothing is marked with a red cross in the next picture.
 - **It remembers what was done.** Steps finished before you interrupted are noted, so nothing should be sent or bought twice.
 - **Finer gestures.** Touch points every 8 ms instead of 16. Scrolls start and stop on a minimum-jerk curve and take no longer than before. On a slow link, late points are skipped instead of adding up.
 

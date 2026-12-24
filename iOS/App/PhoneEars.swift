@@ -13,11 +13,11 @@ enum PhoneSpeech {
             case .dictation(let one): [one]
             }
         }
-        /// Text, whether it stays that way, and where it ends in the sound.
-        func read(_ take: (String, Bool, Double) -> Void) async throws {
+        /// Text, whether it stays that way, and where it is in the sound.
+        func read(_ take: (String, Bool, CMTimeRange) -> Void) async throws {
             switch self {
-            case .speech(let one): for try await part in one.results { take(String(part.text.characters), part.isFinal, part.range.end.seconds) }
-            case .dictation(let one): for try await part in one.results { take(String(part.text.characters), part.isFinal, part.range.end.seconds) }
+            case .speech(let one): for try await part in one.results { take(String(part.text.characters), part.isFinal, part.range) }
+            case .dictation(let one): for try await part in one.results { take(String(part.text.characters), part.isFinal, part.range) }
             }
         }
     }
@@ -42,12 +42,16 @@ enum PhoneSpeech {
         guard let module = await find(language) else { throw FlightFault.deaf.traced("speech language") }
         do { try await install(module) } catch {
             try Task.checkCancellation()
-            // An app may only keep a few languages.
-            for old in await AssetInventory.reservedLocales { _ = await AssetInventory.release(reservedLocale: old) }
-            do { try await install(module) } catch {
+            var last = error
+            // An app may only keep a few languages. One that its owner doesn't
+            // speak makes room. Without a connection, giving any up helps nobody.
+            let kept = await AssetInventory.reservedLocales, spoken = Set(Locale.preferredLanguages.map { $0.prefix(2) })
+            if kept.count >= AssetInventory.maximumReservedLocales, let old = kept.first(where: { !spoken.contains($0.identifier.prefix(2)) }) ?? kept.first {
+                _ = await AssetInventory.release(reservedLocale: old)
+                do { try await install(module); return module } catch { last = error }
                 try Task.checkCancellation()
-                throw FlightFault.deaf.traced("speech download \((error as NSError).domain) \((error as NSError).code)")
             }
+            throw FlightFault.deaf.traced("speech download \((last as NSError).domain) \((last as NSError).code)")
         }
         return module
     }
@@ -145,22 +149,30 @@ final class PhoneEars: Listener, @unchecked Sendable {
         return result.frameLength > 0 ? result : nil
     }
 
-    private func hear(_ text: String, _ final: Bool, _ end: Double) {
-        let words = lock.withLock { turn.hear(text, final: final, through: end, at: now) ? turn.words : nil }
-        if let words { feed.yield(HeardWords(text: words, final: false, finished: 0)) }
+    // Both pass words on before they let go of the lock, so a sentence never
+    // comes before its own beginning.
+    private func hear(_ text: String, _ final: Bool, _ place: CMTimeRange) {
+        lock.withLock { if turn.hear(text, final: final, from: place.start.seconds, through: place.end.seconds, at: now) { pass() } }
     }
+    private func pass() { feed.yield(HeardWords(text: turn.words, final: false, finished: 0, latest: turn.latest)) }
     private func look() {
         let last = loud()
-        switch lock.withLock({ turn.step(at: now, loud: last, sound: sound) }) {
-        case .wait: break
-        case .done(let text): feed.yield(HeardWords(text: text, final: true, finished: 1))
-        case .settle(let end):
-            guard let analyzer = lock.withLock({ analyzer }) else { return }
-            Task { [weak self] in
-                try? await analyzer.finalize(through: CMTime(seconds: end, preferredTimescale: 48_000))
-                guard let self else { return }
-                self.lock.withLock { self.turn.answered(at: self.now) }
+        let due: (end: Double, analyzer: SpeechAnalyzer)? = lock.withLock {
+            let latest = turn.latest
+            switch turn.step(at: now, loud: last, sound: sound) {
+            case .wait: return nil
+            case .settle(let end): return analyzer.map { (end, $0) }
+            case .done(let text):
+                feed.yield(HeardWords(text: text, final: true, finished: 1, latest: latest))
+                if !turn.words.isEmpty { pass() }
+                return nil
             }
+        }
+        guard let due else { return }
+        Task { [weak self] in
+            try? await due.analyzer.finalize(through: CMTime(seconds: due.end, preferredTimescale: 48_000))
+            guard let self else { return }
+            self.lock.withLock { self.turn.answered(through: due.end, at: self.now) }
         }
     }
     func next() async throws -> HeardWords? {

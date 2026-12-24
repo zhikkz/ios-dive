@@ -67,7 +67,8 @@ import Foundation
         let start = LinkBox.clock
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
-                                                    ownServer, ownLearns, ownAway, ownSilent, ownRefuses]
+                                                    ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
+                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
@@ -156,6 +157,102 @@ import Foundation
         scene.desk.hear("现在几点", final: true)
         await scene.until("the end") { fault != nil }
         scene.check("at once", scene.desk.asked.count == 1 && fault?.code == 78 && fault?.message.contains("model 'seer' not found") == true && fault?.trace == "HTTP 404")
+        scene.end()
+    }
+    /// Every step numbered 0, and the picture after a step doesn't follow it directly.
+    static func ownNumbers() async {
+        let scene = own("ownNumbers")
+        func step(_ id: String, _ name: String, _ arguments: String) -> Desk.Reply {
+            .raw(String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [["delta": ["tool_calls": [["index": 0, "id": id, "function": ["name": name, "arguments": arguments]] as [String: Any]]]]]]), as: UTF8.self))
+        }
+        scene.desk.answer = { turn, _ in turn == 0 ? [step("a", "tap", #"{"target":"搜索","x":500,"y":300}"#), step("b", "scroll", #"{"direction":"down"}"#)] : [.say("好了。")] }
+        await scene.start()
+        scene.desk.hear("搜索然后往下看", final: true)
+        await scene.until("the answer") { scene.said == ["好了。"] }
+        scene.check("both", scene.gestures.count == 2)
+        let messages = scene.desk.messages(1), roles = messages.compactMap { $0["role"] as? String }
+        let calls = messages.compactMap { $0["tool_calls"] as? [[String: Any]] }.first ?? []
+        scene.check("\(roles)", roles == ["system", "user", "assistant", "tool", "tool", "assistant", "user"] && calls.compactMap { $0["id"] as? String } == ["a", "b"])
+        scene.end()
+    }
+    /// The line breaks in the middle of the second step. Only the first one is remembered.
+    static func ownCut() async {
+        let scene = own("ownCut")
+        scene.desk.answer = { turn, _ in
+            turn == 0 ? [.step("tap", #"{"target":"搜索","x":500,"y":300}"#), .step("type_text", #"{"text":"咖"#), .drop]
+                : turn == 1 ? [.step("type_text", #"{"text":"咖啡"#), .raw(#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#)] : [.say("好了。")]
+        }
+        await scene.start()
+        scene.desk.hear("搜咖啡", final: true)
+        await scene.until("the answer") { scene.said == ["好了。"] }
+        func calls(_ index: Int) -> [String] {
+            scene.desk.messages(index).flatMap { $0["tool_calls"] as? [[String: Any]] ?? [] }.compactMap { ($0["function"] as? [String: Any])?["arguments"] as? String }
+        }
+        scene.check("\(calls(1)) \(calls(2))", calls(1).count == 1 && calls(2).count == 2 && calls(2).allSatisfy { RouterReply.object($0) != nil })
+        scene.check("each has a result", scene.desk.messages(2).filter { $0["role"] as? String == "tool" }.count == 2 && scene.gestures.count == 1)
+        scene.check("more room", scene.desk.asked[1]["max_tokens"] as? Int == 2048 && scene.desk.asked[2]["max_tokens"] as? Int == 8192)
+        scene.end()
+    }
+    /// It thinks until there is no room left. Its owner hears that, and not half a thought.
+    static func ownThinks() async {
+        let scene = own("ownThinks")
+        scene.desk.answer = { _, _ in [.say("Let me think. The owner"), .raw(#"{"choices":[{"delta":{},"finish_reason":"length"}]}"#)] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the reason") { !scene.said.isEmpty }
+        scene.check("\(scene.said)", scene.desk.asked.count == 2 && scene.said == ["The model used up its answer on thinking. Turn thinking off under Your AI, Advanced."])
+        scene.desk.answer = { _, _ in [.raw(#"{"choices":[{"delta":{"content":""},"finish_reason":"stop"}]}"#)] }
+        scene.desk.hear("那明天呢", final: true)
+        await scene.until("another reason") { scene.said.count == 2 }
+        scene.check("nothing is called done", scene.said[1] == "The model gave no answer. Please say it again." && !scene.desk.story(scene.desk.asked.count - 1).contains("Done."))
+        scene.end()
+    }
+    /// It is still loading. That is worth waiting for.
+    static func ownLoads() async {
+        let scene = own("ownLoads")
+        scene.desk.answer = { turn, _ in turn < 3 ? [.refuse(503, "Loading model")] : [.say("三点。")] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the answer", 14) { scene.said.last == "三点。" }
+        scene.check("\(scene.said)", scene.said.count == 2 && scene.desk.asked.count == 4)
+        scene.end()
+    }
+    /// One bad step that the server itself turns down isn't the end of a call that works.
+    static func ownStumbles() async {
+        let scene = own("ownStumbles")
+        scene.desk.answer = { turn, _ in turn == 1 ? [.refuse(400, "Failed to call a function. Please adjust your prompt.")] : [.say("好。")] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("an answer") { scene.said.count == 1 }
+        scene.desk.hear("明天呢", final: true)
+        await scene.until("another answer") { scene.said.count == 2 }
+        scene.check("asked again", scene.desk.asked.count == 3 && scene.call.mayRejoin)
+        scene.end()
+    }
+    /// A few seconds without a network don't end a call.
+    static func offline() async {
+        let scene = Scene("offline")
+        let from = LinkBox.clock
+        scene.desk.answer = { _, _ in LinkBox.clock - from < 5 ? [.offline] : [.say("好。")] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the answer", 12) { scene.said == ["好。"] }
+        scene.end()
+    }
+    /// 停 counts while a television goes on talking.
+    static func television() async {
+        let scene = own("television")
+        await scrolls(scene)
+        scene.desk.hear("今天的新闻就到这里，停", latest: "停")
+        await scene.pause(0.6)
+        let count = scene.gestures.count
+        await scene.pause(0.8)
+        scene.check("stopped", scene.gestures.count == count)
+        // What the television says is for nobody, and doesn't bring the work back.
+        scene.desk.answer = { _, _ in [.step("ignore", "{}")] }
+        scene.desk.hear("今天的新闻就到这里，停", final: true, latest: "停")
+        await scene.pause(1.2)
+        scene.check("still", scene.gestures.count == count)
         scene.end()
     }
     /// iOS asks before it pastes. Return must not answer that.

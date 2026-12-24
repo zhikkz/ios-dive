@@ -26,7 +26,8 @@ extension RouterSetup {
     }
     /// A whole request, the same for a call and for the test under Advanced. With
     /// `think`, a model that went in circles thinks one level harder, this once.
-    func body(_ messages: [[String: Any]], hands: RouterModel, folds: Bool, think: Bool = false) -> [String: Any] {
+    /// With `roomy`, its answer may be longer, because the last one was cut off.
+    func body(_ messages: [[String: Any]], hands: RouterModel, folds: Bool, think: Bool = false, roomy: Bool = false) -> [String: Any] {
         var body = options(for: hands)
         let reasoning = body["reasoning"] as? [String: Any]
         let effort = reasoning?["effort"] as? String ?? (reasoning?["enabled"] as? Bool == false ? "none" : "")
@@ -37,6 +38,7 @@ extension RouterSetup {
             body["reasoning"] = ["effort": more]
             body["max_tokens"] = max(body["max_tokens"] as? Int ?? 0, 4000)
         }
+        if roomy { for name in ["max_tokens", "max_completion_tokens"] { if let most = body[name] as? Int { body[name] = max(4 * most, 8000) } } }
         let added = tuning.words?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         let manual = PhoneMove.manual(pixels: hands.pixels, folds: folds) + (added.isEmpty ? "" : "\nThe owner added: " + added)
         // The manual and the tools stay the same for a whole call. Claude reads
