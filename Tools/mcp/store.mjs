@@ -1,6 +1,6 @@
 // What the server keeps, one small file each, readable only by its owner. The
 // commands and the running server share them, so taking a token away counts at once.
-import { appendFileSync, chmodSync, mkdirSync, readFileSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
+import { appendFileSync, chmodSync, closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, statSync, unlinkSync, writeFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import { join } from 'node:path';
 import { plainCode, same, sha, words } from './proof.mjs';
@@ -12,12 +12,19 @@ const id = () => words(8).toLowerCase();
 export const label = (text, most = 40) => String(text ?? '').replace(/[\p{C}\p{Zl}\p{Zp}]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, most);
 
 export class Store {
+  #refused = { minute: 0, count: 0 };
   constructor(dir, { now = Date.now } = {}) {
     this.dir = dir;
     this.now = now;
     for (const place of [dir, join(dir, 'phones'), join(dir, 'tokens')]) {
       mkdirSync(place, { recursive: true, mode: 0o700 });
-      if (process.platform !== 'win32' && statSync(place).mode & 0o077) chmodSync(place, 0o700);
+      if (process.platform === 'win32' || !(statSync(place).mode & 0o077)) continue;
+      // Someone else may need a folder that was there before, such as /tmp.
+      const held = readdirSync(place);
+      if (place === dir && held.length && !held.includes('config.json') && !held.includes('tokens')) {
+        throw new Error(`${dir} already holds other files, and others can read it. Choose an empty folder.`);
+      }
+      chmodSync(place, 0o700);
     }
   }
   #read(...path) {
@@ -53,10 +60,10 @@ export class Store {
     if (!(open.until > this.now())) { this.#drop('pairing.json'); return null; }
     return open.code;
   }
-  /// Only the first to come with the right proof gets it.
-  accept(code, name, makeKey) {
+  /// Only the first to come with the right proof gets it. `known` is its place from before.
+  accept(code, name, makeKey, known = id()) {
     if (this.invitation !== code || !this.#drop('pairing.json')) return null;
-    const phone = { id: id(), name: label(name) || 'iPhone', paired: this.now() };
+    const phone = { id: known, name: label(name) || 'iPhone', paired: this.now() };
     phone.key = makeKey(phone.id).toString('base64');
     this.#write(phone, 'phones', `${phone.id}.json`);
     return phone;
@@ -80,6 +87,11 @@ export class Store {
     return { ...token, secret: `dive_${token.id}_${secret}` };
   }
   get tokens() { return this.#all('tokens'); }
+  /// Whether an agent that was let in still may do what it asked for.
+  stands({ id, phone, look }) {
+    const token = ID.test(id ?? '') ? this.#read('tokens', `${id}.json`) : null;
+    return !!token && token.expires > this.now() && token.phone === phone && token.look === look && !!this.phone(phone);
+  }
   revoke(id) { return ID.test(id ?? '') && this.#drop('tokens', `${id}.json`); }
   /// Whose token this is, or nothing. Read anew each time.
   agent(bearer) {
@@ -95,13 +107,30 @@ export class Store {
   // MARK: Log
 
   /// Who did what kind of thing and when. Never what was typed, opened or seen.
-  log(event) {
-    const at = new Date(this.now()).toISOString();
-    try { appendFileSync(join(this.dir, `log-${at.slice(0, 7)}.jsonl`), JSON.stringify({ at, ...event }) + '\n', { mode: 0o600 }); } catch { /* A full disk doesn't stop the phone. */ }
+  log(event, kind = 'log', most = Infinity) {
+    const at = new Date(this.now()).toISOString(), place = join(this.dir, `${kind}-${at.slice(0, 7)}.jsonl`);
+    try {
+      if (most < Infinity && (statSync(place, { throwIfNoEntry: false })?.size ?? 0) > most) return;
+      appendFileSync(place, JSON.stringify({ at, ...event }) + '\n', { mode: 0o600 });
+    } catch { /* A full disk doesn't stop the phone. */ }
   }
-  tail(count = 40) {
-    const files = readdirSync(this.dir).filter(name => /^log-.*\.jsonl$/.test(name)).sort().slice(-2);
-    return files.flatMap(name => readFileSync(join(this.dir, name), 'utf8').trim().split('\n')).filter(Boolean).slice(-count);
+  /// Who was turned away. Strangers can't fill the disk with it, nor bury the
+  /// rest: it has a file of its own, a few lines a minute and an end.
+  refuse(event) {
+    const minute = Math.floor(this.now() / 60_000);
+    if (this.#refused.minute !== minute) {
+      if (this.#refused.count > 5) this.log({ what: 'and more', count: this.#refused.count - 5 }, 'refused', 4 << 20);
+      this.#refused = { minute, count: 0 };
+    }
+    if (++this.#refused.count <= 5) this.log(event, 'refused', 4 << 20);
+  }
+  tail(count = 40, kind = 'log') {
+    const files = readdirSync(this.dir).filter(name => name.startsWith(`${kind}-`) && name.endsWith('.jsonl')).sort().slice(-2);
+    return files.flatMap(name => {
+      const place = join(this.dir, name), size = statSync(place).size, part = Buffer.alloc(Math.min(size, 2 << 20)), file = openSync(place, 'r');
+      try { readSync(file, part, 0, part.length, size - part.length); } finally { closeSync(file); }
+      return part.toString('utf8').split('\n').slice(size > part.length ? 1 : 0);
+    }).filter(Boolean).slice(-count);
   }
 }
 export { plainCode };

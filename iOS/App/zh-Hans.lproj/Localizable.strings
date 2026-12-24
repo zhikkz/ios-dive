@@ -867,6 +867,7 @@
 "Use an https address. Anything else could be read and changed on the way." = "请使用 https 地址，否则内容可能在途中被看到或篡改。";
 "The server didn’t accept this code. Codes work once and for a few minutes. Make a new one, and enter the address exactly as the server shows it." = "服务器不接受这个配对码。每个配对码只能用一次，几分钟内有效。请重新生成一个，并照服务器显示的样子填写地址。";
 "Your server doesn’t know this iPhone anymore. Pair them again under Your AI." = "服务器已不认识这台 iPhone。请在“你的 AI”中重新配对。";
+"Something in front of your server turned this iPhone away, such as a firewall rule. Let requests to its address through." = "服务器前面的程序拒绝了这台 iPhone，例如防火墙规则。请放行发往服务器地址的请求。";
 "The answer didn’t come from the server you paired with. Nothing was done." = "这个回应不是来自你配对的服务器，因此没有执行任何操作。";
 "Your server didn’t answer as expected. Check that it runs and is up to date." = "服务器的回应不符合预期。请确认它正在运行，并且是最新版本。";
 "Agents need a token from your server, and your yes on this iPhone the first time. They can only act during a session you start here." = "agent 需要服务器发的令牌，第一次还需要你在这台 iPhone 上同意。只有在你从这里开始的会话中，它们才能操作。";

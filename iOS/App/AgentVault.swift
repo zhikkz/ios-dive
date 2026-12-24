@@ -50,9 +50,11 @@ enum AgentVault {
         return key
     }
     static func write(_ key: Data) throws {
-        try clear()
         let fields: [String: Any] = [kSecValueData as String: key, kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
-        guard SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil) == errSecSuccess else { throw GlideError.account(L("Unlock your phone to save the key.")) }
+        // In place, so that a failure leaves the one from before.
+        var status = SecItemUpdate(query as CFDictionary, fields as CFDictionary)
+        if status == errSecItemNotFound { status = SecItemAdd(query.merging(fields) { _, new in new } as CFDictionary, nil) }
+        guard status == errSecSuccess else { throw GlideError.account(L("Unlock your phone to save the key.")) }
     }
     static func clear() throws {
         let status = SecItemDelete(query as CFDictionary)

@@ -57,6 +57,8 @@ import Foundation
             let answer = response as! Foundation.HTTPURLResponse
             #endif
             if harm == "lose", data.count > 4 { harm = ""; throw URLError(.networkConnectionLost) }
+            if harm == "later", data.count > 4 { harm = "lose" }
+            if harm == "block" { harm = ""; return .init(status: 403, proof: nil, body: Data("<html>Forbidden</html>".utf8)) }
             if harm == "change" { harm = ""; return .init(status: 200, proof: answer.value(forHTTPHeaderField: "Dive-Proof"), body: Data(#"{"do":{}}"#.utf8)) }
             return .init(status: answer.statusCode, proof: answer.value(forHTTPHeaderField: "Dive-Proof"), body: data)
         }
@@ -66,7 +68,7 @@ import Foundation
 
         let capture = PhoneCapture(), camera = Task { @MainActor in while !Task.isCancelled { capture.lastFrameAt = LinkBox.clock; try? await Task.sleep(for: .milliseconds(15)) } }
         func screen(_ seed: Int) -> CGImage { CGImage((0..<48 * 96).map { UInt8(($0 / 48 + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5) }) }
-        var page = 1, front = true, ask: OwnerAsk?
+        var page = 1, app: UInt64 = 0, front = true, ask: OwnerAsk?
         capture.latestFrame = screen(page)
         func dial() -> AgentCall {
             let call = AgentCall(server: server, key: key, send: send) { server = $0; say("kept", $0.allowed.values.map { "\($0.name) \($0.acts)" }.sorted().joined(separator: ", ")) }
@@ -80,6 +82,7 @@ import Foundation
                 capture.latestFrame = screen(page)
                 return true
             }
+            call.changeView(app, after: 0)
             call.onConnected = { say("connected") }
             call.onAnswer = { say("said", $0) }
             call.onAsk = { ask = $0; say("ask", $0.text); return true }
@@ -97,6 +100,10 @@ import Foundation
             case "no": if let ask { call.answer(ask.id, false) }
             case "write": precondition(call.say(String(word.dropFirst(6))))
             case "page": page += 1; capture.latestFrame = screen(page)
+            case "app": app += 1; call.changeView(app, after: 0)
+            case "pair":
+                (server, key) = try await AgentLink.pair(base, code: AgentServer.code(String(word.dropFirst(5)))!, name: "Test iPhone", before: (server, key), send: send)
+                say("paired", server.allowed.values.map(\.name).sorted().joined(separator: ", "))
             case "away": front = false
             case "back": front = true
             case "harm": harm = String(word.dropFirst(5))

@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, readdirSync, rmSync, statSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
+import { connect } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createDive } from '../../Tools/mcp/server.mjs';
@@ -11,6 +12,7 @@ import { nonce, pairing, plainCode, same, session, shownCode } from '../../Tools
 import { Store } from '../../Tools/mcp/store.mjs';
 import { TOOLS } from '../../Tools/mcp/tools.mjs';
 
+const pause = ms => new Promise(done => setTimeout(done, ms));
 const TO = 'https://phone.example.com', MODERN = '2026-07-28', META = 'io.modelcontextprotocol/';
 
 class Phone {
@@ -216,7 +218,9 @@ test('a step that got lost is sent again, and ends with the session', async t =>
   assert.equal(first.do.tool, 'tap');
   assert.deepEqual(again, first);
   phone.done = [{ id: 'other', ok: true }, { id: first.do.id, ok: false, text: 'The screen changed.' }];
-  assert.deepEqual(await phone.next(), {});
+  assert.deepEqual(await phone.next(), { took: [first.do.id] }, 'the phone hears that somebody got it');
+  phone.done = [{ id: first.do.id, ok: false, text: 'The screen changed.' }];
+  assert.deepEqual(await phone.next(), { took: [first.do.id] }, 'also when it asks again');
   const { result } = (await asked).body;
   assert.deepEqual(result, { content: [{ type: 'text', text: 'The screen changed.' }], isError: true });
   const open = use(secret, 'screenshot');
@@ -224,6 +228,153 @@ test('a step that got lost is sent again, and ends with the session', async t =>
   assert.deepEqual(await phone.next({ bye: true }), { end: true });
   assert.match((await open).body.result.content[0].text, /ended the session/);
   assert.match((await use(secret, 'screenshot')).body.result.content[0].text, /isn’t connected/);
+});
+
+test('steps of a token that is gone are never done', async t => {
+  const { store, use, paired, clock } = await dive(t), phone = await paired();
+  const [one, two, three] = [store.admit({ name: 'One', phone: phone.id }), store.admit({ name: 'Two', phone: phone.id }), store.admit({ name: 'Three', phone: phone.id, days: 2 })];
+  await phone.next();
+  const first = use(one.secret, 'screenshot'), { do: step } = await phone.next();
+  const rest = [use(one.secret, 'type_text', { text: 'pay 100', submit: true }), use(one.secret, 'press', { button: 'return' })];
+  await pause(50);
+  assert(store.revoke(one.id));
+  phone.done = [{ id: step.id, ok: true, text: 'here' }];
+  assert.equal((await phone.next()).do, undefined, 'what waited is dropped');
+  for (const reply of [first, ...rest]) assert.equal((await reply).status, 401);
+  // It doesn't keep the others waiting either.
+  const other = use(two.secret, 'screenshot'), next = await phone.next();
+  assert.equal(next.do.agent.name, 'Two');
+  phone.done = [{ id: next.do.id, ok: true, text: 'here' }];
+  await phone.next();
+  assert.equal((await other).status, 200);
+  clock.at += 61_000;
+  await phone.next();
+  const late = use(three.secret, 'screenshot'), { do: slow } = await phone.next(), queued = use(three.secret, 'press', { button: 'home' });
+  await pause(50);
+  clock.at += 2 * 86_400_000;
+  phone.done = [{ id: slow.id, ok: true, text: 'here' }];
+  assert.equal((await phone.next()).do, undefined, 'nor when it ran out');
+  for (const reply of [late, queued]) assert.equal((await reply).status, 401);
+});
+
+test('a step isn’t done again in a new session, or once nobody waits', async t => {
+  const { store, use, paired, base } = await dive(t), phone = await paired(), { secret } = store.admit({ name: 'Claude', phone: phone.id });
+  await phone.next();
+  const lost = use(secret, 'type_text', { text: 'hello', submit: true });
+  assert.equal((await phone.next()).do.tool, 'type_text');
+  // The app was closed in the middle and started again.
+  const again = new Phone(base);
+  Object.assign(again, { id: phone.id, key: phone.key });
+  assert.equal(await again.start(), 200);
+  assert.deepEqual(await again.next(), {});
+  assert.match((await lost).body.result.content[0].text, /may or may not have been done/);
+  // The answer to the phone got lost, and the agent gave up.
+  const hangup = new AbortController();
+  const given = fetch(base + '/mcp', { method: 'POST', signal: hangup.signal, headers: { authorization: `Bearer ${secret}`, 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'type_text', arguments: { text: 'hello' } } }) });
+  const { do: step } = await again.next();
+  hangup.abort();
+  await assert.rejects(given);
+  await pause(30);
+  assert.deepEqual(await again.next(), {}, 'it isn’t sent again');
+  again.done = [{ id: step.id, ok: true, text: 'done' }];
+  assert.deepEqual(await again.next(), {}, 'and nobody got the result');
+});
+
+test('whoever the owner turns down doesn’t keep the others waiting', async t => {
+  const { store, use, paired, clock } = await dive(t), phone = await paired();
+  const [stranger, friend] = ['Stranger', 'Friend'].map(name => store.admit({ name, phone: phone.id }).secret);
+  const living = phone.live(step => (step.agent.name === 'Stranger' ? { ok: false, denied: true, text: 'The owner said no to you.' } : { ok: true, text: 'here' }));
+  for (let turn = 0; turn < 3; turn++) {
+    assert.equal((await use(stranger, 'screenshot')).body.result.isError, true);
+    assert.equal((await use(friend, 'screenshot')).body.result.isError, false);
+    // The friend pauses for longer than the phone is kept for it.
+    clock.at += 61_000;
+  }
+  phone.stopped = true;
+  await living;
+});
+
+test('paired again, an iPhone keeps its place and its tokens', async t => {
+  const { store, base, use, paired } = await dive(t), phone = await paired(), { secret } = store.admit({ name: 'Claude', phone: phone.id });
+  const pairAgain = async (old, key) => {
+    const next = new Phone(base), code = store.invite(), mine = nonce(), said = { to: TO, name: 'My iPhone', nonce: mine };
+    const reply = await next.post('/phone/pair', { ...said, proof: pairing.asks(code, said).toString('base64'), old, kept: pairing.again(key, { ...said, id: old }).toString('base64') });
+    const { id, nonce: theirs } = JSON.parse(reply.text);
+    return Object.assign(next, { id, key: pairing.key(code, { to: TO, id, phone: mine, server: theirs }) });
+  };
+  const next = await pairAgain(phone.id, phone.key);
+  assert.equal(next.id, phone.id);
+  assert.equal(store.phones.length, 1);
+  assert.equal(await phone.next(), 403, 'the old key is worth nothing now');
+  assert.equal(await phone.start(), 403);
+  assert.equal(await next.start(), 200);
+  await next.next();
+  const asked = use(secret, 'screenshot'), { do: step } = await next.next();
+  next.done = [{ id: step.id, ok: true, text: 'here' }];
+  await next.next();
+  assert.equal((await asked).body.result.isError, false, 'with the token from before');
+  // Without the old key it is someone new, who gets none of that.
+  const thief = await pairAgain(phone.id, phone.key);
+  assert.notEqual(thief.id, phone.id);
+  assert.equal(store.phones.length, 2);
+  assert.equal(await thief.start(), 200);
+  await thief.next();
+  assert.equal(await next.next({ bye: true }).then(said => said.end), true);
+  assert.match((await use(secret, 'screenshot')).body.result.content[0].text, /isn’t connected.*Another iPhone/);
+});
+
+test('one address can’t take every connection', async t => {
+  const { store, mcp, base } = await dive(t), { port, hostname } = new URL(base), open = [];
+  t.after(() => open.forEach(socket => socket.destroy()));
+  let closed = 0;
+  for (let turn = 0; turn < 60; turn++) {
+    const socket = connect(Number(port), hostname);
+    socket.on('error', () => {}).on('close', () => { closed++; });
+    open.push(socket);
+  }
+  await pause(150);
+  assert.equal(closed, 20, 'forty at most');
+  open.splice(0).forEach(socket => socket.destroy());
+  await pause(50);
+  // Behind a proxy they are told apart by what it says, and only half-sent requests count.
+  const behind = await dive(t, { proxied: true }), gate = new URL(behind.base), slow = [];
+  t.after(() => slow.forEach(socket => socket.destroy()));
+  const begin = who => {
+    const socket = connect(Number(gate.port), gate.hostname);
+    let said = '';
+    socket.on('error', () => {}).on('data', part => { said += part; });
+    socket.write(`POST /phone/pair HTTP/1.1\r\nhost: x\r\nx-forwarded-for: 1.1.1.1, ${who}\r\ncontent-type: application/json\r\ncontent-length: 4000\r\n\r\n{`);
+    slow.push(socket);
+    return () => said.split('\r\n')[0];
+  };
+  const answers = Array.from({ length: 20 }, () => begin('203.0.113.9')), other = begin('203.0.113.10');
+  await pause(150);
+  assert.equal(answers.filter(said => said().includes('429')).length, 4, 'sixteen at once');
+  assert.equal(other(), '', 'and someone else isn’t affected');
+  assert.equal((await behind.mcp('nope', { id: 1, method: 'ping' }, { 'x-forwarded-for': '203.0.113.11' })).status, 401);
+  const reply = await mcp(null, { id: 1, method: 'ping' });
+  assert.deepEqual([reply.status, reply.headers.get('connection')], [401, 'close']);
+  const health = await fetch(base + '/healthz');
+  assert.deepEqual([health.headers.get('connection'), await health.json()], ['close', { ok: true }]);
+  void store;
+});
+
+test('strangers neither fill the log nor hide in it', async t => {
+  const { store, base, dir, use, paired } = await dive(t, { proxied: true }), phone = await paired(), living = phone.live(), { secret } = store.admit({ name: 'Claude', phone: phone.id });
+  for (let turn = 0; turn < 120; turn++) {
+    const reply = await fetch(base + ['/phone/start', '/phone/pair', '/mcp'][turn % 3], { method: 'POST', headers: { 'content-type': 'application/json', 'x-forwarded-for': turn % 2 ? 'x'.repeat(3000) + turn : '2001:db8:1:2::' + turn }, body: '{}' });
+    assert([401, 403, 429].includes(reply.status), String(reply.status));
+    await reply.arrayBuffer();
+  }
+  await use(secret, 'screenshot');
+  phone.stopped = true;
+  await living;
+  assert(store.tail().every(line => !line.includes('refused')));
+  assert(store.tail().at(-1).includes('screenshot'));
+  const turned = store.tail(100, 'refused');
+  assert(turned.length <= 12 && turned.length >= 5, String(turned.length));
+  assert(turned.join('').includes('2001:db8:1:2::/64') && !turned.join('').includes('xxx'));
+  assert(statSync(join(dir, readdirSync(dir).find(name => name.startsWith('refused-')))).size < 3000);
 });
 
 test('one agent at a time, and one that hangs up is forgotten', async t => {
@@ -274,6 +425,9 @@ test('it speaks the newest MCP and the ones before', async t => {
   await off((_, headers) => { headers['mcp-protocol-version'] = '2025-11-25'; }, -32020);
   await off((_, headers) => { headers['mcp-method'] = 'ping'; }, -32020);
   await off((_, headers) => { headers['mcp-name'] = 'screenshot'; }, -32020);
+  await off((_, headers) => { headers['mcp-name'] = '=?base64?c2NyZWVuc2hvdA==?='; }, -32020);
+  const [named, with64] = modern('tools/call', { name: 'press', arguments: { button: 'home' } });
+  assert.equal((await mcp(secret, named, { ...with64, 'mcp-name': '=?base64?cHJlc3M=?=' })).status, 200, 'an encoded name is the same name');
   await off(message => { delete message.params._meta[META + 'clientCapabilities']; }, -32602);
   await off(message => { delete message.params._meta; }, -32602);
   await off((message, headers) => { message.method = headers['mcp-method'] = 'resources/list'; }, -32601, 404);
@@ -304,6 +458,27 @@ test('floods and oversized messages stay outside', async t => {
   assert.equal(last, 429);
 });
 
+test('a start that fails changes nothing', async t => {
+  const { dir, store, base } = await dive(t), tool = new URL('../../Tools/mcp/dive-mcp.mjs', import.meta.url).pathname;
+  store.config = { to: TO };
+  // The port is taken. This process answers nobody meanwhile, but it listens.
+  const { status, stderr } = spawnSync(process.execPath, [tool, 'serve', '--url', 'https://wrong.example.com', '--listen', new URL(base).host, '--dir', dir], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(status, 1);
+  assert.match(stderr, /already uses that port/);
+  assert.equal(store.config.to, TO);
+  if (process.platform === 'win32') return;
+  // A folder that others use stays as it is.
+  const shared = mkdtempSync(join(tmpdir(), 'dive-shared.'));
+  t.after(() => rmSync(shared, { recursive: true }));
+  writeFileSync(join(shared, 'theirs'), '');
+  chmodSync(shared, 0o755);
+  const refused = spawnSync(process.execPath, [tool, 'phones', '--dir', shared], { encoding: 'utf8', timeout: 5000 });
+  assert.equal(refused.status, 1);
+  assert.match(refused.stderr, /other files/);
+  assert.equal(statSync(shared).mode & 0o777, 0o755);
+  assert.deepEqual(readdirSync(shared), ['theirs']);
+});
+
 test('the commands', t => {
   const dir = mkdtempSync(join(tmpdir(), 'dive-mcp.')), tool = new URL('../../Tools/mcp/dive-mcp.mjs', import.meta.url).pathname;
   t.after(() => rmSync(dir, { recursive: true }));
@@ -325,5 +500,6 @@ test('the commands', t => {
   assert.equal(store.agent(secret), null);
   assert.equal(run('unpair', phone.id).status, 0);
   assert.equal(run('unpair', '../config').status, 1);
+  assert.equal(run('toString').status, 1);
   assert(execFileSync(process.execPath, [tool, '--help'], { encoding: 'utf8' }).includes('serve'));
 });

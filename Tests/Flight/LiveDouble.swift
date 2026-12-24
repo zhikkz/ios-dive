@@ -49,6 +49,7 @@ enum SelfCheck {
 
 /// No key and no network here.
 enum RouterVault { static func read() -> String? { nil } }
+enum AgentVault { static func read() -> Data? { nil } }
 extension AgentServer {
     static var saved: Self?
     static var ready: Bool { saved != nil }
@@ -58,7 +59,7 @@ extension AgentServer {
             let asked = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:], code = Data("ABCDEFGHJKMNPQRSTVWXYZ012".utf8)
             func proof(_ lines: String...) -> String { AgentProof.make(code, Data(lines.joined(separator: "\n").utf8)).base64EncodedString() }
             guard let to = asked["to"] as? String, let name = asked["name"] as? String, let nonce = asked["nonce"] as? String,
-                  proof("ios-dive pair 1", to, name, nonce) == asked["proof"] as? String else { return .init(status: 403, proof: nil, body: Data()) }
+                  proof("ios-dive pair 1", to, name, nonce) == asked["proof"] as? String else { return .init(status: 403, proof: nil, body: Data(#"{"error":"code"}"#.utf8)) }
             let mine = Data(repeating: 7, count: 32).base64EncodedString()
             return .init(status: 200, proof: nil, body: try JSONSerialization.data(withJSONObject: ["id": "phone123", "nonce": mine, "proof": proof("ios-dive paired 1", to, "phone123", nonce, mine)]))
         }

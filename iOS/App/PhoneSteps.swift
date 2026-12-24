@@ -31,7 +31,8 @@ import Foundation
     /// The app or screen in front, as FlightLive counts them.
     var view: UInt64 = 0
     var shown: (image: CGImage, view: UInt64, size: (Double, Double))?
-    var excused = false
+    /// Where a tap was just turned down because the screen changed there.
+    var excused: (x: Double, y: Double, at: Double)?
     /// Something was just typed, so a keyboard most likely covers the lower half.
     var typed = false
     /// When anything changed, and when more did than what moves by itself.
@@ -49,7 +50,7 @@ import Foundation
         guard asked?.id == id, asked?.yes == nil else { return }
         asked?.yes = yes
     }
-    func forget() { shown = nil }
+    func forget() { shown = nil; excused = nil }
     /// Waits while something else comes first, such as the owner talking.
     func held() async {}
 
@@ -127,11 +128,11 @@ import Foundation
     func outdated(_ x: Double, _ y: Double, first: Bool) -> String? {
         guard let shown, let current = capture?.latestFrame else { return "There is no picture of the screen yet." }
         if shown.view != view { return "Another app or page came to the front. Look at the new screen." }
-        guard !excused, let change = ScreenPatch.change(shown.image, current, x: x, y: y) else { excused = false; return nil }
-        // A pressed key lights up for a moment, so later taps allow for more.
-        guard change > (first ? 34 : 70) else { return nil }
         // Something that keeps moving can't block the same tap twice.
-        excused = true
+        if let spot = excused, abs(spot.x - x) < 0.06, abs(spot.y - y) < 0.06, now - spot.at < 90 { excused = nil; return nil }
+        // A pressed key lights up for a moment, so later taps allow for more.
+        guard let change = ScreenPatch.change(shown.image, current, x: x, y: y), change > (first ? 34 : 70) else { return nil }
+        excused = (x, y, now)
         return "The screen changed there before the tap. Look at the new screen."
     }
 

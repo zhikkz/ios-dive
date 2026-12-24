@@ -38,7 +38,7 @@ export const TOOLS = [
     from_x: across, from_y: down, to_x: across, to_y: down,
   }, ['from_x', 'from_y', 'to_x', 'to_y']),
   tool('wait', 'Wait', 'Wait for a page that is still loading, then get the new screen.', { seconds: { type: 'number', minimum: 0.3, maximum: 5 } }, ['seconds'], true),
-  tool('ask_owner', 'Ask the owner', 'Ask the owner to allow one step. They answer on the iPhone, within 45 seconds.', { question: words('what will happen, in one sentence, in the owner’s language') }, ['question']),
+  tool('ask_owner', 'Ask the owner', 'Ask the owner to allow one step. They answer on the iPhone, within 45 seconds.', { question: { ...words('what will happen, in one short sentence, in the owner’s language'), maxLength: 180 } }, ['question']),
   tool('tell_owner', 'Tell the owner', 'Show the owner a short message on the iPhone, in their language.', { text: { ...words('a few words'), maxLength: 1000 } }, ['text']),
 ];
 export const LOOKING = new Set(['screenshot', 'wait']);

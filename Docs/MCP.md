@@ -48,6 +48,8 @@ node dive-mcp.mjs pair
 
 It shows the address and a code of 25 characters. In iOS Dive, open Settings, Your AI, Cloud agent (MCP), enter both and tap **Pair**. The code works once, within ten minutes.
 
+An iPhone that is still paired keeps its place when you pair it again, so tokens you gave out go on working. If you unpaired it in the app first or installed the app anew, it comes as a new iPhone: give your agents new tokens and remove the old one with `unpair`.
+
 ## 3. Give the agent a token
 
 ```sh
@@ -72,8 +74,9 @@ Then tell the agent:
 
 Tap **Open for agents** on the iPhone and choose **Share Entire Screen**. Once the Home Screen appears, the agent can begin.
 
-- The iPhone asks you before a new agent does anything. Until you allow it, it sees nothing and can do nothing.
-- An agent can ask you something or send a message. What you write in the app reaches it with the result of its next step.
+- The iPhone asks you before a new agent does anything. Until you allow it, it sees nothing and can do nothing. After a no, or three questions without an answer, it doesn’t ask again in that session.
+- An agent can ask you something or send a message. Its name stands in front of whatever it says. What you write in the app reaches the agent at work with the result of its next step.
+- If you switch to another app while it thinks, it doesn’t type, scroll or tap there. It only gets the new screen.
 - End it at any time: stop sharing the screen, or go back to the app and tap the stop button. While iOS Dive is open, nothing is done and no picture is sent.
 - Ten minutes without a step end the session.
 
@@ -85,14 +88,14 @@ iOS only shares the screen together with the microphone, so it still asks for th
 
 | Where | What |
 |---|---|
-| Agent → server | Every request needs the token, without exception. The server only keeps its SHA-256, compares in constant time and checks again each time. Taking a token away counts at once, and a step under way doesn’t get its picture |
+| Agent → server | Every request needs the token, without exception. The server only keeps its SHA-256, compares in constant time and checks again each time. Taking a token away counts at once: steps that wait are dropped, and one under way doesn’t get its picture |
 | Pairing | The code has 125 random bits and is never sent. Both sides only prove that they know it. It works once |
-| iPhone ↔ server | New keys for every session. Each message carries an HMAC-SHA256 proof and a rising number, checked both ways. Whatever was changed, repeated or made up isn’t acted on. This comes on top of https |
+| iPhone ↔ server | New keys for every session. Each message carries an HMAC-SHA256 proof and a rising number, checked both ways. Whatever was changed, repeated or made up isn’t acted on, and no step is done twice. This comes on top of https |
 | Your yes | You start the session and you allow each new agent. Tokens that may only look are held to it on the server and again on the phone |
 | Web pages | A page in a browser can’t call it |
-| Strangers | At most 30 failures a minute from one address, with limits on sizes and connections |
+| Strangers | At most 30 failures a minute from one address, with limits on sizes and on connections from each. A connection that proved nothing is closed at once |
 | What is kept where | The phone’s key is in the Keychain and only readable while unlocked. The server’s files are readable by you alone, in `~/.ios-dive-mcp` |
-| Log | `node dive-mcp.mjs log` lists who did what kind of step and when, without typed text, app names or pictures |
+| Log | `node dive-mcp.mjs log` lists who did what kind of step and when, without typed text, app names or pictures. Whoever was turned away is listed apart, by `log --refused` |
 
 What it can’t do:
 
@@ -127,4 +130,6 @@ curl https://phone.example.com/mcp -H "Authorization: Bearer dive_…" -H "Conte
 | The agent gets 401 | The token is mistyped, ran out or was taken away |
 | The agent gets “The iPhone isn’t connected” | No session was started on the phone |
 | The agent gets “The owner has to allow you” | Look at the phone, allow it and have the agent try again |
+| The agent gets “may or may not have been done” | The session broke off and started again during that step. It isn’t sent again, so that nothing is done twice. The agent should look at the screen first |
+| The phone says something in front of the server turned it away | A firewall or bot rule blocks requests below `/phone/`. Let them through |
 | The phone can’t reach the server | It isn’t running, or the VPN during a session is in the way. After a short break the phone connects again by itself. A session ends after a minute without a connection |

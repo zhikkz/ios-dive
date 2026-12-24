@@ -22,7 +22,7 @@ const HELP = `node dive-mcp.mjs <command>
                                           a token for one agent; --look: only see the screen
   token list
   token revoke <token>
-  log [--lines 40]                        who did what, never what was on the screen
+  log [--lines 40] [--refused]            who did what, never what was on the screen; or who was turned away
 
   --dir folder    where it keeps its files (default ~/.ios-dive-mcp, or DIVE_MCP_DIR)`;
 
@@ -34,14 +34,16 @@ try {
     options: {
       url: { type: 'string' }, listen: { type: 'string' }, cert: { type: 'string' }, key: { type: 'string' }, 'behind-proxy': { type: 'boolean' },
       minutes: { type: 'string' }, phone: { type: 'string' }, look: { type: 'boolean' }, days: { type: 'string' }, lines: { type: 'string' },
-      dir: { type: 'string' }, help: { type: 'boolean', short: 'h' },
+      refused: { type: 'boolean' }, dir: { type: 'string' }, help: { type: 'boolean', short: 'h' },
     },
   });
 } catch (error) { stop(`${error.message}\n\n${HELP}`); }
 const { values, positionals: [command, verb, subject] } = given;
 if (!command || values.help) { console.log(HELP); process.exit(command || values.help ? 0 : 1); }
 
-const store = new Store(values.dir ?? process.env.DIVE_MCP_DIR ?? join(homedir(), '.ios-dive-mcp'));
+if (!['serve', 'pair', 'phones', 'unpair', 'token', 'log'].includes(command)) stop(`There is no command ${command}.\n\n${HELP}`);
+let store;
+try { store = new Store(values.dir ?? process.env.DIVE_MCP_DIR ?? join(homedir(), '.ios-dive-mcp')); } catch (error) { stop(error.message); }
 const number = (text, usual, least, most) => {
   if (text === undefined) return usual;
   const value = Number(text);
@@ -55,6 +57,7 @@ switch (command) {
   case 'pair': {
     const to = address(), minutes = number(values.minutes, 10, 1, 60);
     console.log(`In iOS Dive, open Settings, Your AI, Cloud agent (MCP), and enter:\n\n  Address  ${to}\n  Code     ${shownCode(store.invite(minutes))}\n\nIt works once, within ${minutes} minutes.`);
+    if (store.phones.length) console.log(`\nAlready paired: ${store.phones.map(phone => `${phone.id} ${phone.name}`).join(', ')}. An iPhone that is still paired keeps its tokens. If you unpaired it in the app first, it comes as a new one: give your agents new tokens and remove the old one with unpair.`);
     break;
   }
   case 'phones':
@@ -63,7 +66,7 @@ switch (command) {
     break;
   case 'unpair': store.unpair(verb) ? console.log('Removed, with its tokens.') : stop('There is no such iPhone. See: node dive-mcp.mjs phones'); break;
   case 'token': token(); break;
-  case 'log': console.log(store.tail(number(values.lines, 40, 1, 5000)).join('\n') || 'Nothing yet.'); break;
+  case 'log': console.log(store.tail(number(values.lines, 40, 1, 5000), values.refused ? 'refused' : 'log').join('\n') || 'Nothing yet.'); break;
   default: stop(HELP);
 }
 
@@ -98,10 +101,11 @@ function serve() {
   if (!values.cert !== !values.key) stop('--cert and --key belong together.');
   const tls = values.cert && { cert: readFileSync(values.cert), key: readFileSync(values.key) };
   if (!tls && !values['behind-proxy'] && !['127.0.0.1', '::1', 'localhost'].includes(host)) stop('Without https it only listens on this machine. Use --cert and --key, or --behind-proxy inside a container.');
-  store.config = { ...store.config, to };
   const { server, lines } = createDive(store, { to, tls, proxied: !tls });
   server.on('error', error => stop(error.code === 'EADDRINUSE' ? 'Something else already uses that port.' : `Couldn’t start: ${error.message}`));
   server.listen(port, host, () => {
+    // Only now, so that a start that failed doesn't change what the other commands say.
+    store.config = { ...store.config, to };
     console.log(`Running at ${host}:${port} for ${to}\nAgents use ${to}/mcp with a token. Phones pair with a code.`);
     if (!store.phones.length) console.log('Next, in another window: node dive-mcp.mjs pair');
   });

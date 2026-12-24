@@ -17,13 +17,16 @@ import Foundation
 
     private var server: AgentServer
     private let key: Data, send: AgentLink.Send, keep: (AgentServer) -> Void
-    private var link: AgentLink?, pump: Task<Void, Never>?
-    /// Agents that got a no in this session, and the one at work.
-    private var refused = Set<String>(), holder = ""
-    /// What the owner wrote, for the next result.
-    private var notes = [String]()
+    private var link: AgentLink?, pump: Task<Void, Never>?, closed = false
+    /// Agents that aren't asked about again in this session and what they hear,
+    /// questions about them that nobody answered, and the agent at work.
+    private var refused = [String: String](), unanswered = [String: Int](), holder = ""
+    /// What the owner wrote, to whom, and with which result it went.
+    private var notes = [(text: String, to: String, sent: String?)]()
     /// The last step and what came of it, in case the server never heard.
     private var last: (id: String, result: [String: Any])?
+    /// Steps begun since the app started. None of them is done again, whatever a server says.
+    private static var begun = [String]()
     /// How long the owner has for an answer, and a lost line to come back.
     var patience = (answer: 45.0, line: 60.0)
 
@@ -40,12 +43,13 @@ import Foundation
 
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
         self.capture = capture
-        do { link = try await AgentLink.open(server, key: key, send: send) } catch { throw fault(error) }
+        do { try await dial() } catch { throw fault(error) }
         active = true
         pump = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(20))
-                await self?.follow()
+                guard let self else { return }
+                await self.follow()
             }
         }
         busyAt = now
@@ -53,9 +57,11 @@ import Foundation
         var done = [[String: Any]](), lost = 0.0, tries = 0
         while active, !Task.isCancelled {
             do {
-                if link == nil { link = try await AgentLink.open(server, key: key, send: send) }
-                let asked = now
-                guard let step = try await link?.next(done) else {
+                if link == nil { try await dial() }
+                guard let link else { return }
+                let asked = now, (next, took) = try await link.next(done)
+                notes.removeAll { $0.sent.map(took.contains) == true }
+                guard let step = next else {
                     done = []; lost = 0; tries = 0
                     // Nothing to do usually takes half a minute to say.
                     if now - asked < 0.1 { try await Task.sleep(for: .milliseconds(200)) }
@@ -65,6 +71,11 @@ import Foundation
                 guard active else { return }
                 // The server didn't get the result, so it asked again. Once is enough.
                 if let last, last.id == step.id { done = [last.result]; continue }
+                guard !Self.begun.contains(step.id) else {
+                    done = [["id": step.id, "ok": false, "text": "This step was already begun in an earlier session. It may or may not have been done. Call screenshot."]]
+                    continue
+                }
+                Self.begun = Self.begun.suffix(63) + [step.id]
                 let result = await carryOut(step)
                 last = (step.id, result)
                 done = [result]
@@ -82,13 +93,19 @@ import Foundation
             }
         }
     }
+    /// Closed in the meantime, the new line isn't wanted any more.
+    private func dial() async throws {
+        let next = try await AgentLink.open(server, key: key, send: send)
+        if closed || Task.isCancelled { Task { await next.bye() }; throw CancellationError() }
+        link = next
+    }
     private func fault(_ error: Error) -> Error {
         if error is CancellationError || (error as? URLError)?.code == .cancelled { return CancellationError() }
         guard let known = error as? AgentFault else { return FlightFault.service(L("Couldn’t reach %@.", server.host), by: server.host).traced("agent line \((error as NSError).code)") }
         return FlightFault.service(known.message, by: server.host).traced("agent \(known)")
     }
     func close() {
-        guard active || link != nil else { return }
+        closed = true
         active = false
         pump?.cancel(); pump = nil
         capture = nil
@@ -105,7 +122,7 @@ import Foundation
     func say(_ text: String) -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
-        notes.append(words)
+        notes.append((words, holder, nil))
         busyAt = now
         return true
     }
@@ -116,31 +133,42 @@ import Foundation
     private static let looks: Set = ["screenshot", "wait"]
 
     private func carryOut(_ step: AgentStep) async -> [String: Any] {
-        busyAt = now
-        defer { busyAt = now }
         counters[Self.acts.contains(step.tool) || Self.looks.contains(step.tool) || ["ask_owner", "tell_owner"].contains(step.tool) ? step.tool : "other", default: 0] += 1
         func result(_ ok: Bool, _ text: String, photo: Data? = nil) -> [String: Any] {
             var text = text
-            if !notes.isEmpty { text += "\nThe owner writes: " + notes.joined(separator: "\n"); notes = [] }
+            // Only for the agent that was at work when the owner wrote it, or the
+            // first one if there was none. Kept until it surely arrived.
+            let mine = notes.indices.filter { ["", step.agent.id].contains(notes[$0].to) }
+            for index in mine { notes[index].sent = step.id; notes[index].to = step.agent.id }
+            if !mine.isEmpty { text += "\nThe owner writes: " + mine.map { notes[$0].text }.joined(separator: "\n") }
             var body: [String: Any] = ["id": step.id, "ok": ok, "text": text]
             body["image"] = photo?.base64EncodedString()
             return body
         }
-        if let no = await turnedDown(step.agent) { return result(false, no) }
+        // Whoever isn't let in hears nothing else, and doesn't keep the session open.
+        if let no = await turnedDown(step.agent) { return ["id": step.id, "ok": false, "denied": true, "text": no] }
+        busyAt = now
+        defer { busyAt = now }
         if step.agent.looks, !Self.looks.contains(step.tool) { return result(false, "This agent may only look at the screen.") }
+        /// Agents name themselves, but never speak as if they were the app.
+        let named = "“\(step.agent.name)”: "
+        var arrival = ""
         if holder != step.agent.id {
             holder = step.agent.id
             // What another agent saw says nothing about what this one means.
             forget()
-            onAnswer?(step.agent.looks ? L("“%@” can see your screen now.", step.agent.name) : L("“%@” is using your iPhone now.", step.agent.name))
+            arrival = step.agent.looks ? L("“%@” can see your screen now.", step.agent.name) : L("“%@” is using your iPhone now.", step.agent.name)
+            if step.tool != "tell_owner" { onAnswer?(arrival) }
         }
         let body = (try? JSONSerialization.jsonObject(with: Data(step.arguments.utf8))) as? [String: Any] ?? [:]
         func words(_ key: String, _ most: Int) -> String { String((body[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(most)) }
         switch step.tool {
         case "ask_owner":
-            let question = words("question", 400)
+            let question = words("question", 4000)
             guard !question.isEmpty else { return result(false, "There was no question.") }
-            switch await consent(question, within: patience.answer) {
+            // A yes only counts for what the owner could read to the end.
+            guard question.count <= 180 else { return result(false, "The question is too long to be shown whole, so the owner wasn't asked. Ask again in at most 180 characters.") }
+            switch await consent(named + question, within: patience.answer) {
             case true?: return result(true, "The owner allows it.")
             case false?: return result(false, "The owner says no. Don't do it.")
             case nil: return result(false, "The owner didn't answer, so don't do it. You can ask again later.")
@@ -148,7 +176,7 @@ import Foundation
         case "tell_owner":
             let text = words("text", 1000)
             guard !text.isEmpty else { return result(false, "There was no text.") }
-            onAnswer?(text)
+            onAnswer?((arrival.isEmpty ? "" : arrival + "\n") + named + text)
             return result(true, "The owner got it.")
         case "screenshot", "wait": break
         case let tool where Self.acts.contains(tool): break
@@ -162,7 +190,10 @@ import Foundation
             let move = PhoneMove.read(step.tool, step.arguments, size: shown?.size ?? (1000, 1000))
             if case .refused(let why) = move { return result(false, why) }
             if case .tap(let x, let y) = move { spot = CGPoint(x: x, y: y) }
-            done = await take(move, name: step.tool, moved: &moved, jumped: &jumped)
+            if let why = blind(move, drags: step.tool == "drag") {
+                counters["moved", default: 0] += 1
+                done = (false, why)
+            } else { done = await take(move, name: step.tool, moved: &moved, jumped: &jumped) }
             onStep?(done.ok ? .success : .failed)
         }
         if moved > 0 {
@@ -176,6 +207,16 @@ import Foundation
         }
         return result(done.ok, [moved > 0 && done.ok ? "Done." : "", done.note, look.about + "."].filter { !$0.isEmpty }.joined(separator: " "), photo: look.photo)
     }
+    /// An agent far away may think for a minute, while the owner goes on using the
+    /// phone. Whatever depends on the screen needs the one it was chosen on.
+    private func blind(_ move: PhoneMove, drags: Bool) -> String? {
+        guard case .gestures(let gestures) = move else { return nil } // A tap is checked where it lands.
+        if gestures.allSatisfy(\.navigation) { return nil }
+        guard let shown else { return "You hadn't seen the screen yet, so nothing was done. Look at it first." }
+        if shown.view != view { return "Another app or page came to the front. Look at the new screen." }
+        if drags, case .drag(let x, let y, _, _, _)? = gestures.first { return outdated(x, y, first: true) }
+        return nil
+    }
     /// Only while another app is in front and everything the session needs is there.
     private func awake() async -> Bool {
         let end = now + 5
@@ -187,7 +228,7 @@ import Foundation
     }
     /// The server vouches for an agent, but only the owner of this iPhone lets it in.
     private func turnedDown(_ agent: (id: String, name: String, looks: Bool)) async -> String? {
-        if refused.contains(agent.id) { return "The owner said no to you. Don't ask again in this session." }
+        if let no = refused[agent.id] { return no }
         if let friend = server.allowed[agent.id], friend.acts || agent.looks { return nil }
         switch await consent(agent.looks ? L("“%@” wants to see your screen through your server.", agent.name) : L("“%@” wants to see and use this iPhone through your server.", agent.name), within: patience.answer) {
         case true?:
@@ -195,9 +236,16 @@ import Foundation
             keep(server)
             return nil
         case false?:
-            refused.insert(agent.id)
-            return "The owner said no to you. Don't ask again in this session."
-        case nil: return "The owner has to allow you on the iPhone first and hasn't answered yet. Ask them to look at it, then try again."
+            let no = "The owner said no to you. Don't ask again in this session."
+            refused[agent.id] = no
+            return no
+        case nil:
+            unanswered[agent.id, default: 0] += 1
+            // Nobody is there to answer. Asking on and on would only disturb.
+            if unanswered[agent.id] ?? 0 >= 3 {
+                refused[agent.id] = "The owner was asked three times whether to allow you and didn't answer. They won't be asked again until they start a new session on the iPhone."
+            }
+            return refused[agent.id] ?? "The owner has to allow you on the iPhone first and hasn't answered yet. Ask them to look at it, then try again."
         }
     }
 }

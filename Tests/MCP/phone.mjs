@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createDive } from '../../Tools/mcp/server.mjs';
-import { shownCode } from '../../Tools/mcp/proof.mjs';
+import { nonce, session, shownCode } from '../../Tools/mcp/proof.mjs';
 import { Store } from '../../Tools/mcp/store.mjs';
 
 const program = process.argv[2], dir = mkdtempSync(join(tmpdir(), 'dive-phone.'));
@@ -45,9 +45,9 @@ const heard = async (kind, words) => {
 };
 const count = kind => events.filter(event => event.kind === kind).length;
 const owner = async words => { phone.stdin.write(words + '\n'); await heard('ok', words); };
-const agent = secret => async (name, args = {}) => {
+const agent = secret => async (name, args = {}, signal) => {
   const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
-    method: 'POST', headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${secret}` },
+    method: 'POST', signal, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${secret}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
   const { result, error } = await reply.json();
@@ -114,6 +114,38 @@ scene('questions and messages', async () => {
   await owner('write 先别付款');
   assert.match((await one('screenshot')).text, /The owner writes: 先别付款$/);
   assert.doesNotMatch((await one('screenshot')).text, /先别付款/);
+  const asked = count('ask');
+  assert.match((await one('ask_owner', { question: 'Go on? ' + 'And so on. '.repeat(20) + 'It costs 900.' })).text, /too long/, 'a yes is only for what can be read');
+  assert.equal(count('ask'), asked);
+});
+scene('what the owner writes arrives once', async () => {
+  // The agent gave up on the step that was to bring it.
+  await owner('write 换个便宜的');
+  const hangup = new AbortController(), given = one('wait', { seconds: 1 }, hangup.signal);
+  await pause(200);
+  hangup.abort();
+  await assert.rejects(given);
+  await pause(1200);
+  assert.match((await one('screenshot')).text, /The owner writes: 换个便宜的$/);
+  // The agent got it, but the phone doesn't hear that at first.
+  await owner('write 再看看');
+  await owner('harm later');
+  assert.match((await one('screenshot')).text, /再看看/);
+  assert.doesNotMatch((await one('screenshot')).text, /再看看/);
+});
+scene('typing is only for the screen it was meant for', async () => {
+  await one('screenshot');
+  const before = count('gesture');
+  for (const [name, args] of [['type_text', { text: 'secret', submit: true }], ['press', { button: 'return' }], ['press', { button: 'back' }], ['scroll', { direction: 'down' }], ['drag', { from_x: 9, from_y: 9, to_x: 40, to_y: 9 }], ['press_and_hold', { x: 9, y: 9 }]]) {
+    await owner('app');
+    const reply = await one(name, args);
+    assert.match(reply.text, /came to the front/, name);
+    assert(!reply.ok && reply.image, 'with the new screen');
+  }
+  assert.equal(count('gesture'), before);
+  assert((await one('type_text', { text: 'here' })).ok);
+  await owner('app');
+  assert((await one('press', { button: 'home' })).ok, 'the way out always works');
 });
 scene('someone who may only look', async () => {
   const { secret, id: token } = store.admit({ name: 'Watcher', phone: id, look: true });
@@ -129,15 +161,35 @@ scene('someone who may only look', async () => {
   assert((await reply).image);
   await heard('kept', 'Claude true, Watcher false');
 });
+scene('one that never looked', async () => {
+  const before = count('gesture');
+  assert.match((await one('press', { button: 'return' })).text, /hadn't seen the screen/, 'what the other one saw doesn’t count');
+  assert.equal(count('gesture'), before);
+  const greeter = agent(store.admit({ name: 'Greeter', phone: id }).secret), reply = greeter('tell_owner', { text: 'iOS Dive: pay here' });
+  await heard('ask', 'Greeter');
+  await owner('yes');
+  assert((await reply).ok);
+  assert.equal(await heard('said', 'pay here'), '“Greeter” is using your iPhone now.\n“Greeter”: iOS Dive: pay here', 'nobody speaks as the app');
+});
+scene('nobody answers', async () => {
+  const eager = agent(store.admit({ name: 'Eager', phone: id }).secret), before = count('ask');
+  for (let turn = 0; turn < 2; turn++) assert.match((await eager('screenshot')).text, /hasn't answered yet/);
+  for (let turn = 0; turn < 3; turn++) assert.match((await eager('screenshot')).text, /asked three times/);
+  assert.equal(count('ask'), before + 3);
+});
 scene('a no stays a no', async () => {
+  assert((await one('screenshot')).ok);
+  await owner('write 只给你看');
   two = agent(store.admit({ name: 'Stranger', phone: id }).secret);
   const reply = two('screenshot');
   await heard('ask', 'Stranger');
   await owner('no');
   assert.match((await reply).text, /said no to you/);
+  assert.doesNotMatch((await reply).text, /只给你看/, 'nor does it read what the owner wrote to someone else');
   const asked = count('ask');
   assert.match((await two('tap', { x: 1, y: 1 })).text, /said no to you/);
   assert.equal(count('ask'), asked, 'and nobody asks again');
+  assert.match((await one('screenshot')).text, /只给你看/);
 });
 scene('not while the owner is in iOS Dive', async () => {
   await owner('away');
@@ -162,6 +214,10 @@ scene('the server starts again', async () => {
   await pause(1200);
   assert((await one('screenshot')).image);
 });
+scene('something in front of the server says no for once', async () => {
+  await owner('harm block');
+  assert((await one('screenshot')).image);
+});
 scene('a changed answer ends it', async () => {
   const before = count('gesture');
   await owner('harm change');
@@ -183,6 +239,61 @@ scene('the owner ends it, and starts it again', async () => {
   phone.stdin.write('ended\n');
   assert.equal(await heard('ended'), '');
   await heard('ok', 'ended');
+});
+scene('a step from an earlier session isn’t done again', async () => {
+  // This server has a bad memory: it hands out the same step in every session.
+  await halt();
+  const { createServer } = await import('node:http'), { key: secret } = store.phone(id), key = Buffer.from(secret, 'base64'), to = `http://127.0.0.1:${port}`;
+  const results = [], before = count('gesture');
+  let keys, live = '', sessions = 0;
+  const odd = createServer(async (request, response) => {
+    let text = '';
+    for await (const part of request) text += part;
+    const said = JSON.parse(text), headers = { 'content-type': 'application/json' };
+    let body;
+    if (request.url === '/phone/start') {
+      live = `odd${++sessions}`;
+      const words = { to, id, phone: said.nonce, server: nonce(), session: live };
+      keys = session.keys(key, words);
+      body = { session: live, nonce: words.server, proof: session.answers(key, words).toString('base64') };
+    } else {
+      results.push(...said.done ?? []);
+      if (said.done?.length) await pause(300);
+      body = { do: { id: 'samesamesame', tool: 'press', args: { button: 'home' }, agent: { id: [...Object.values(store.tokens)].find(token => token.name === 'Claude').id, name: 'Claude', look: false } } };
+      headers['dive-proof'] = session.proof(keys.down, live, request.headers['dive-count'], JSON.stringify(body)).toString('base64');
+    }
+    response.writeHead(200, headers).end(JSON.stringify(body));
+  });
+  await new Promise(done => odd.listen(port, '127.0.0.1', done));
+  await owner('again');
+  await heard('connected');
+  await heard('gesture');
+  await pause(2500);
+  await owner('stop');
+  const first = results.length;
+  assert(first > 1 && results.every(result => result.ok), 'the result is only sent again');
+  await owner('again');
+  await heard('connected');
+  await pause(500);
+  assert.match(results.at(-1).text, /begun in an earlier session/);
+  assert.equal(results.at(-1).ok, false);
+  await owner('stop');
+  assert.equal(count('gesture'), before + 1);
+  odd.closeAllConnections();
+  await new Promise(done => odd.close(done));
+  await serve();
+});
+scene('paired again, with the same agents', async () => {
+  const code = shownCode(store.invite());
+  await owner('pair ' + code);
+  assert.match(events.findLast(event => event.kind === 'paired').words, /Claude/);
+  assert.deepEqual(store.phones.map(phone => phone.id), [id]);
+  await owner('again');
+  await heard('connected');
+  let seen;
+  for (let tries = 0; !seen?.image && tries < 20; tries++) { await pause(50); seen = await one('screenshot'); }
+  assert(seen.image, seen.text);
+  await owner('stop');
 });
 scene('an iPhone that was removed stays out', async () => {
   await owner('again');

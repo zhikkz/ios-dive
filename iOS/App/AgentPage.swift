@@ -70,6 +70,8 @@ private struct PairServer: View {
     @State private var address = AgentServer.saved?.origin ?? ""
     @State private var code = ""
     @State private var trouble: String?
+    /// Paired, but not saved yet. The code can't be used again.
+    @State private var made: (server: AgentServer, key: Data)?
     @State private var work: Task<Void, Never>?
     @FocusState private var field: Field?
     private enum Field { case address, code }
@@ -95,7 +97,7 @@ private struct PairServer: View {
                 .accessibilityIdentifier("agent.pair")
         }
         .frame(maxWidth: 370).frame(maxWidth: .infinity)
-        .onChange(of: address) { trouble = nil }
+        .onChange(of: address) { trouble = nil; made = nil }
         .onChange(of: code) { trouble = nil }
         .onDisappear { work?.cancel() }
     }
@@ -109,6 +111,7 @@ private struct PairServer: View {
     private func pair() {
         field = nil
         guard work == nil else { return }
+        if made != nil { keep(); return }
         do {
             let base = try AgentServer.address(address)
             guard let plain = AgentServer.code(code) else { trouble = L("The code has 25 letters and digits. Copy it again."); return }
@@ -116,15 +119,19 @@ private struct PairServer: View {
             work = Task {
                 defer { work = nil }
                 do {
-                    let (server, key) = try await AgentLink.pair(base, code: plain, name: UIDevice.current.name, send: AgentServer.line(base))
-                    guard !Task.isCancelled else { return }
-                    code = ""
-                    trouble = save(server, key)
+                    let before = AgentServer.saved.flatMap { server in AgentVault.read().map { (server: server, key: $0) } }
+                    made = try await AgentLink.pair(base, code: plain, name: UIDevice.current.name, before: before, send: AgentServer.line(base))
+                    keep()
                 } catch {
                     guard !Task.isCancelled else { return }
                     trouble = (error as? AgentFault)?.message ?? L("Couldn’t reach %@. Check that the server runs and that this address leads to it.", AgentServer(base: base, id: "").host)
                 }
             }
         } catch { trouble = (error as? AgentFault ?? .address).message }
+    }
+    private func keep() {
+        guard let made else { return }
+        trouble = save(made.server, made.key)
+        if trouble == nil { self.made = nil }
     }
 }

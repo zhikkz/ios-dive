@@ -2,6 +2,7 @@
 // an agent needs its token on every request, a phone proves every message.
 import { createServer as plainServer } from 'node:http';
 import { createServer as secureServer } from 'node:https';
+import { isIP } from 'node:net';
 import { Lines, Refused } from './line.mjs';
 import { LOOKING, MANUAL, TOOLS, toolsFor } from './tools.mjs';
 
@@ -29,18 +30,52 @@ class Tally {
   }
 }
 
-async function read(request, most) {
+/// One household or machine. With IPv6 each has a whole range of addresses.
+function place(address) {
+  const plain = address.replace(/^::ffff:(?=\d+\.)/i, '').split('%')[0];
+  if (isIP(plain) !== 6) return plain;
+  const [head, tail] = plain.split('::').map(part => part.split(':').filter(Boolean));
+  const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
+  return groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(':') + '::/64';
+}
+/// How many of something each of them has open right now.
+class Crowd {
+  #open = new Map();
+  constructor(most) { this.most = most; }
+  /// Lets one in and returns how to let it out again, or nothing if there are too many.
+  enter(who) {
+    const count = this.#open.get(who) ?? 0;
+    if (count >= this.most) return null;
+    this.#open.set(who, count + 1);
+    let left = false;
+    return () => {
+      if (left) return;
+      left = true;
+      const rest = this.#open.get(who) - 1;
+      if (rest) this.#open.set(who, rest); else this.#open.delete(who);
+    };
+  }
+}
+
+async function read(request, most, within) {
   const type = (request.headers['content-type'] ?? '').split(';')[0].trim().toLowerCase();
   if (type !== 'application/json') throw new Reply(415, { error: 'type' });
   if (Number(request.headers['content-length'] ?? 0) > most) throw new Reply(413, { error: 'size' });
-  const parts = [];
+  const parts = [], timer = within && setTimeout(() => request.destroy(), within);
   let size = 0;
-  for await (const part of request) {
-    size += part.length;
-    if (size > most) throw new Reply(413, { error: 'size' });
-    parts.push(part);
-  }
+  try {
+    for await (const part of request) {
+      size += part.length;
+      if (size > most) throw new Reply(413, { error: 'size' });
+      parts.push(part);
+    }
+  } finally { clearTimeout(timer); }
   return Buffer.concat(parts);
+}
+/// A name that isn't plain ASCII comes encoded in a header.
+function decoded(header) {
+  const [, hidden] = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(header ?? '') ?? [];
+  return hidden === undefined ? header : Buffer.from(hidden, 'base64').toString('utf8');
 }
 function parse(bytes) {
   try { return JSON.parse(bytes.toString('utf8')); } catch { return undefined; }
@@ -50,7 +85,12 @@ function parse(bytes) {
 export function createDive(store, { to, origins = [], tls, proxied = false, now = Date.now, patience } = {}) {
   const lines = new Lines(store, { to, now, patience });
   const strangers = new Tally(30, now), busy = new Tally(240, now);
-  const from = request => (proxied && String(request.headers['x-forwarded-for'] ?? '').split(',').pop().trim()) || request.socket.remoteAddress || '';
+  // Those who haven't shown a token or a key yet, by address.
+  const doorstep = new Crowd(16);
+  const from = request => {
+    const told = proxied ? String(request.headers['x-forwarded-for'] ?? '').split(',').pop().trim() : '';
+    return place(isIP(told) ? told : request.socket.remoteAddress ?? '');
+  };
 
   // MARK: Agents
 
@@ -58,13 +98,14 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
     const [, bearer] = /^Bearer +(\S+) *$/i.exec(request.headers.authorization ?? '') ?? [];
     const agent = store.agent(bearer);
     if (agent) {
+      request.known();
       if (busy.over(agent.id)) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '30' });
       return agent;
     }
     // Only those without a good token are ever slowed down by this.
-    if (strangers.over(from(request))) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '60', connection: 'close' });
-    store.log({ what: 'agent refused', from: from(request) });
-    throw new Reply(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer realm="ios-dive"${bearer ? ', error="invalid_token"' : ''}`, connection: 'close' });
+    if (strangers.over(from(request))) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '60' });
+    store.refuse({ what: 'agent refused', from: from(request) });
+    throw new Reply(401, { error: 'unauthorized' }, { 'www-authenticate': `Bearer realm="ios-dive"${bearer ? ', error="invalid_token"' : ''}` });
   }
 
   /// The version a request speaks, and whether it is one without a handshake.
@@ -81,7 +122,7 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
     if (header !== named) throw bad(-32020, 'Header mismatch: MCP-Protocol-Version');
     if (!MODERN.includes(named)) throw bad(-32022, 'Unsupported protocol version', { supported: [...MODERN, ...LEGACY], requested: named });
     if (request.headers['mcp-method'] !== message.method) throw bad(-32020, 'Header mismatch: Mcp-Method');
-    if (message.method === 'tools/call' && request.headers['mcp-name'] !== message.params?.name) throw bad(-32020, 'Header mismatch: Mcp-Name');
+    if (message.method === 'tools/call' && decoded(request.headers['mcp-name']) !== message.params?.name) throw bad(-32020, 'Header mismatch: Mcp-Name');
     return true;
   }
 
@@ -132,25 +173,36 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
   async function phones(request, response, path) {
     if (request.headers.origin !== undefined) throw new Reply(403, { error: 'origin' });
     if (request.method !== 'POST') throw new Reply(405, { error: 'method' }, { allow: 'POST' });
-    const slow = () => { if (strangers.over(from(request))) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '60', connection: 'close' }); };
     if (path === '/phone/next') {
       const id = String(request.headers['dive-session'] ?? '');
       // Nobody without an open session gets to send a picture.
-      if (!lines.knows(id)) { slow(); throw new Reply(401, { error: 'session' }, { connection: 'close' }); }
+      if (!lines.knows(id)) throw new Reply(401, { error: 'session' });
+      request.known();
       const body = await read(request, LIMITS.phone);
       const next = await lines.next({ session: id, count: Number(request.headers['dive-count']), proof: request.headers['dive-proof'], body, closed: then => response.once('close', then) });
       throw new Reply(200, next.body, { 'dive-proof': next.proof });
     }
-    const body = parse(await read(request, LIMITS.small));
-    try { return new Reply(200, path === '/phone/pair' ? lines.pair(body) : lines.open(body)); } catch (error) {
-      if (error instanceof Refused) slow();
+    const body = parse(await read(request, LIMITS.small, 5000));
+    try {
+      const said = path === '/phone/pair' ? lines.pair(body) : lines.open(body);
+      request.known();
+      return new Reply(200, said);
+    } catch (error) {
+      if (error instanceof Refused) {
+        if (strangers.over(from(request))) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '60' });
+        store.refuse({ what: error.what, from: from(request) });
+      }
       throw error;
     }
   }
 
   async function answer(request, response) {
-    let reply;
+    let reply, known = false;
+    const leave = doorstep.enter(from(request));
+    request.known = () => { known = true; leave?.(); };
+    response.once('close', () => leave?.());
     try {
+      if (!leave) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '10' });
       const path = String(request.url).split('?')[0];
       if (path === '/mcp') reply = await agents(request, response);
       else if (['/phone/pair', '/phone/start', '/phone/next'].includes(path)) reply = await phones(request, response, path);
@@ -168,13 +220,23 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
     const body = reply.body === undefined ? '' : typeof reply.body === 'string' ? reply.body : JSON.stringify(reply.body);
     response.writeHead(reply.status, {
       ...(body && { 'content-type': 'application/json' }), 'content-length': Buffer.byteLength(body),
-      'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...reply.headers,
+      'cache-control': 'no-store', 'x-content-type-options': 'nosniff',
+      // Only those who proved who they are may keep a connection.
+      ...(!known && { connection: 'close' }), ...reply.headers,
     });
     response.end(body);
   }
 
-  const options = { requestTimeout: 30_000, headersTimeout: 10_000, keepAliveTimeout: 75_000, maxHeaderSize: 16 << 10 };
-  const server = tls ? secureServer({ ...options, ...tls, minVersion: 'TLSv1.2' }, answer) : plainServer(options, answer);
-  server.maxConnections = 256;
+  const options = { requestTimeout: 30_000, headersTimeout: 10_000, connectionsCheckingInterval: 5000, keepAliveTimeout: 75_000, maxHeaderSize: 16 << 10 };
+  const server = tls ? secureServer({ ...options, ...tls, minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, answer) : plainServer(options, answer);
+  server.maxConnections = 800;
+  // One address can't take all of them. Behind a proxy they all come from the proxy.
+  if (!proxied) {
+    const crowd = new Crowd(40);
+    server.on('connection', socket => {
+      const leave = crowd.enter(place(socket.remoteAddress ?? ''));
+      if (leave) socket.once('close', leave); else socket.destroy();
+    });
+  }
   return { server, lines };
 }

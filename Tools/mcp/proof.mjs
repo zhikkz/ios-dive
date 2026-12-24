@@ -28,6 +28,8 @@ export const shownCode = code => code.match(/.{1,5}/g).join('-');
 export const pairing = {
   /// The phone knows the code, and means this server at this address.
   asks: (code, { to, name, nonce }) => hmac(code, 'ios-dive pair 1', to, name, nonce),
+  /// The same iPhone as before, which still has its old key. It keeps its place and its tokens.
+  again: (key, { to, name, nonce, id }) => hmac(key, 'ios-dive pair again 1', to, name, nonce, id),
   /// This server knows it too.
   answers: (code, { to, id, phone, server }) => hmac(code, 'ios-dive paired 1', to, id, phone, server),
   /// The lasting key. The code alone isn't enough to make it later.
