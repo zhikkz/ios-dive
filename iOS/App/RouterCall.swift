@@ -693,10 +693,10 @@ import Foundation
                 onStep?(outcomes.allSatisfy(\.ok) ? .success : .failed)
                 // The model needs about a second, and a screen that is still moving
                 // starts it over. So ask early rather than wait for certainty.
-                // Long typing takes over a second by itself, and a menu may only open
-                // once the finger lifts, so the time for the step is added.
+                // Long typing takes over a second by itself, and its last word or a menu
+                // may only show once it ends, so the time for the step is added.
                 let scrolled = outcomes.allSatisfy { $0.step.name == "scroll" }, took = now - moved
-                let held = outcomes.contains { $0.step.name == "press_and_hold" } ? took : 0
+                let held = outcomes.contains { ["press_and_hold", "type_text"].contains($0.step.name) } ? took : 0
                 restless = await !settle(since: moved, least: jumped ? 0.3 : 0.12 + held, most: took + (jumped ? 2.2 : restless && scrolled ? 0.6 : 1.2)) && scrolled
             }
             if patience > 0 { await change(within: patience) }

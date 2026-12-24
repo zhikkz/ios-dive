@@ -73,9 +73,13 @@ import Foundation
                                                     ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
                                                     ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films, cart, typesLong, scrollsOnce]
         await withTaskGroup(of: Void.self) { group in
-            for scene in scenes { group.addTask { @MainActor in await scene() } }
+            // They share one thread. All at once, a slow machine would fall behind their clocks.
+            for (index, scene) in scenes.enumerated() {
+                if index >= 14 { await group.next() }
+                group.addTask { @MainActor in await scene() }
+            }
         }
-        precondition(LinkBox.clock - start < 40)
+        precondition(LinkBox.clock - start < 80)
         times.forEach { print($0) }
         print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, bad hearing, answers in one breath, dropped lines, instant steps, languages and servers of one's own")
     }
