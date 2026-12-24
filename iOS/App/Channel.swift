@@ -92,8 +92,8 @@ enum Gesture:Codable, Equatable {
     /// screen means that something covers the rest, such as a keyboard. A finger
     /// that starts there moves nothing, so it starts close to `place`.
     static func stroke(_ far:Double,ahead:Bool,sideways:Bool,at place:CGPoint?)->(CGPoint,CGPoint) {
-        let middle=(sideways ? place?.x:place?.y).map(Double.init) ?? 0.5
-        let lane=min(max((sideways ? place?.y:place?.x).map(Double.init) ?? 0.5,0.1),0.9)
+        let middle=(sideways ? place?.x:place?.y).map {Double($0)} ?? 0.5
+        let lane=min(max((sideways ? place?.y:place?.x).map {Double($0)} ?? 0.5,0.1),0.9)
         let covered = !sideways && middle<0.43
         // Mirrored for the other way. It ends clear of the clock.
         let start=min(max((ahead ? middle:1-middle)+min(far/2,ahead && covered ? 0.13:0.35),0.12+min(far,0.3)),0.85)
