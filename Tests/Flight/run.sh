@@ -4,6 +4,7 @@ set -euo pipefail
 cd "$(dirname "$0")/../.."
 # Full, interaction-driven suite: bash Tests/Flight/run.sh
 # Fast stills: bash Tests/Flight/run.sh --preview guest ready paired listening reply
+# Only some of the suite: FLIGHT_ONLY='testOwnModel testKeyboardChoice' bash Tests/Flight/run.sh
 # In Chinese: FLIGHT_SIM_LANGUAGE=zh-Hans bash Tests/Flight/run.sh --preview guest ready
 mode=tests
 if [[ "${1:-}" == "--preview" ]]; then
@@ -155,8 +156,10 @@ if [[ "$mode" == preview ]]; then
     echo "Preview stills in $d/screenshots"
     exit 0
 fi
+only=()
+for test in ${FLIGHT_ONLY:-}; do only+=("-only-testing:Checks/UI/$test"); done
 result_code=0
-xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$d/Derived" -parallel-testing-enabled NO CODE_SIGNING_ALLOWED=NO test >test.log 2>&1 || {
+xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$d/Derived" -parallel-testing-enabled NO ${only[@]+"${only[@]}"} CODE_SIGNING_ALLOWED=NO test >test.log 2>&1 || {
     result_code=1
     grep -E 'error:|TEST FAILED|Failing tests|failed:|^Test Case' test.log |tail -9|cut -c1-188 || true
     xcrun simctl io "$sim" screenshot "$d/fail.png" >/dev/null 2>&1 || true
@@ -179,7 +182,7 @@ print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
 for state in guest help connect own-model openrouter asking question settings tap target fault report reconnect ready sharing; do
-    test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
+    [[ -n "${FLIGHT_ONLY:-}" ]] || test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test.log >results.txt
 cat results.txt

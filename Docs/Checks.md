@@ -17,6 +17,7 @@
 | Mac: Speech recognition | iOS 的语音识别接口能编译。虚拟 Mac 上有中文识别时，还会听一句合成的“打开微信”，没有就跳过，日志里会写明 / The recognizer of iOS compiles. If the virtual Mac has Chinese, it also hears one spoken sentence. Otherwise it is skipped, and the log says so |
 | Mac: App without signing | 完整 App 用 Xcode 27.3 以 Release 配置编译，并确认中文资源已打包 / The whole app builds for iPhone in Release, with its Chinese texts |
 | Mac: Chinese screens | 在模拟器里用中文打开主要页面并截图，再由 Linux 任务用文字识别确认显示的是中文、没有漏译的长句。排版是否美观仍要人看 / Opens the main pages in Chinese in a simulator. A Linux job reads the stills back and looks for English that has a translation. Whether they look right still takes a person |
+| Mac: Connecting a model | 在模拟器里点一遍填写地址、测试、保存和切换 AI 的页面，手机和模型都是假的 / Taps through the pages for an address, the test, saving and other AIs in a simulator, with a pretend phone and model |
 
 模拟通话使用真实的 `RouterCall`，但识别文字、模型回答、屏幕和手机都是假的。它们证明的是逻辑和先后顺序，不是真实的速度或准确率。
 
