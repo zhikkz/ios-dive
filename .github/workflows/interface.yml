@@ -21,6 +21,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo xcode-select -s /Applications/Xcode_27.3.app
       - run: command -v xcodegen || brew install xcodegen
+      - run: xcodebuild -downloadComponent MetalToolchain
       - name: Local network and Chinese screens
         run: |
           read -r device runtime < <(bash Tests/Flight/simulator.sh)
@@ -61,6 +62,7 @@ jobs:
       - uses: actions/checkout@v5
       - run: sudo xcode-select -s /Applications/Xcode_27.3.app
       - run: command -v xcodegen || brew install xcodegen
+      - run: xcodebuild -downloadComponent MetalToolchain
       - name: Connecting a model in a simulator
         # Taps through these pages with a pretend phone and model. The rest of the suite takes much longer.
         run: |
