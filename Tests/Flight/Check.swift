@@ -35,7 +35,9 @@ import XCTest
         XCTAssertEqual(field.value as? String, text)
     }
     func visible(_ app: XCUIApplication, _ text: String, _ why: String = "") {
-        XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 8), why.isEmpty ? text : why)
+        // XCTest takes at most 128 characters in brackets.
+        let found = text.count > 128 ? app.staticTexts.matching(NSPredicate(format: "label == %@", text)) : app.staticTexts.matching(identifier: text)
+        XCTAssertTrue(found.firstMatch.waitForExistence(timeout: 8), why.isEmpty ? text : why)
     }
     func capture(_ app: XCUIApplication, _ name: String) {
         let image = XCTAttachment(data: app.screenshot().pngRepresentation, uniformTypeIdentifier: "public.png")
