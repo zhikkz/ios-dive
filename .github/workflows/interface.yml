@@ -1,0 +1,78 @@
+name: Interface
+# The slow half of the checks: pages in a simulator. Run it before merging into
+# main, by hand under Actions or with
+#   gh workflow run interface.yml --ref <branch>
+# A pull request to main runs it by itself. See Docs/Development.md.
+on:
+  workflow_dispatch:
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: interface-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  screens:
+    name: Chinese screens and local network
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - run: command -v xcodegen || brew install xcodegen
+      - name: Local network and Chinese screens
+        run: |
+          read -r device runtime < <(bash Tests/Flight/simulator.sh)
+          echo "$device with $runtime"
+          sim=$(xcrun simctl create 'Checks' "$device" "$runtime")
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" > /dev/null
+          bash Tests/Flight/Network.sh "$sim"
+          FLIGHT_SIM_ID="$sim" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
+            bash Tests/Flight/run.sh --preview guest paired prepare connect own ai ready listening asking reply fault-24 fault-31 fault-77 report
+          xcrun simctl shutdown "$sim"
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: chinese-screens
+          path: |
+            build/TestFlight/bright/qa/*/screenshots/*.png
+            build/TestFlight/bright/qa/*/build.log
+          if-no-files-found: ignore
+  stills:
+    name: Read the Chinese screens
+    needs: screens
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v4
+        with:
+          name: chinese-screens
+          path: stills
+      - run: sudo apt-get update -q && sudo apt-get install -yq tesseract-ocr tesseract-ocr-chi-sim python3-pil
+      - run: python3 Tests/Flight/stills.py stills
+  taps:
+    name: Connecting a model
+    runs-on: xcode-27
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - run: sudo xcode-select -s /Applications/Xcode_27.3.app
+      - run: command -v xcodegen || brew install xcodegen
+      - name: Connecting a model in a simulator
+        # Taps through these pages with a pretend phone and model. The rest of the suite takes much longer.
+        run: |
+          read -r device runtime < <(bash Tests/Flight/simulator.sh)
+          export FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime"
+          FLIGHT_ONLY='testOwnModel testGuestPairingAndAccountEntry testChoosingYourAI' bash Tests/Flight/run.sh
+      - if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: interface
+          path: |
+            build/TestFlight/ui.*/test.log
+            build/TestFlight/ui.*/fail.png
+            build/TestFlight/ui.*/screenshots/*.png
+          if-no-files-found: ignore

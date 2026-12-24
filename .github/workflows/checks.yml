@@ -33,10 +33,10 @@ jobs:
           CARGO_TARGET_DIR: ${{ runner.temp }}/native
       - run: bash Tests/Flight/Applications.sh
   mac:
-    # One job, because Macs with this Xcode are scarce and three would wait for each other.
-    name: Mac and Chinese screens
+    # One job, because Macs with this Xcode are scarce and two would wait for each other.
+    name: Mac and app
     runs-on: xcode-27
-    timeout-minutes: 90
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v5
       - run: sudo xcode-select -s /Applications/Xcode_27.3.app
@@ -48,6 +48,17 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal
           rustup target add --toolchain 1.95.0 aarch64-apple-ios
           xcodebuild -downloadComponent MetalToolchain
+      - name: Libraries from an earlier run
+        # Rust checks each one against the lock file and builds what changed.
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            build/TestFlight/runtime
+            build/sdk.zip
+          key: libraries-${{ hashFiles('iOS/Vendor/**', 'iOS/Native/**', 'Tools/prepare*.sh') }}
+          restore-keys: libraries-
       - name: Copy for a free Apple account
         # Before the other one, which then only adds its extension.
         run: FLIGHT_FETCH_LOCKED=1 bash Tools/free-ipa.sh
@@ -69,58 +80,3 @@ jobs:
           test -s "$app/PlugIns/iOSDiveRoute.appex/Info.plist"
           test -s "$app/zh-Hans.lproj/Localizable.strings"
           plutil -lint "$app"/zh-Hans.lproj/*.strings
-      - name: Local network and Chinese screens
-        run: |
-          # A Mac may have several versions of iOS 27, some only for one iPhone.
-          # An iPhone Duo has two screens, so a still would have to name one.
-          read -r device runtime < <(xcrun simctl list runtimes --json | python3 -c '
-          import json, sys
-          found = []
-          for each in json.load(sys.stdin)["runtimes"]:
-              if each["isAvailable"] and ".iOS-27-" in each["identifier"]:
-                  for phone in (d["identifier"] for d in each["supportedDeviceTypes"]):
-                      if ".iPhone-" in phone and "Duo" not in phone:
-                          found.append((phone.endswith(".iPhone-18-Pro"), [int(n) for n in each["version"].split(".")], phone, each["identifier"]))
-          print(*max(found)[2:])')
-          echo "$device with $runtime"
-          printf 'FLIGHT_SIM_DEVICE=%s\nFLIGHT_SIM_RUNTIME=%s\n' "$device" "$runtime" >> "$GITHUB_ENV"
-          sim=$(xcrun simctl create 'Checks' "$device" "$runtime")
-          xcrun simctl boot "$sim"
-          xcrun simctl bootstatus "$sim" > /dev/null
-          bash Tests/Flight/Network.sh "$sim" build/free/Payload/iOSDive.app
-          FLIGHT_SIM_ID="$sim" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
-            bash Tests/Flight/run.sh --preview guest paired prepare connect own ai ready listening asking reply fault-24 fault-31 fault-77 report
-          xcrun simctl shutdown "$sim"
-      - name: Connecting a model in a simulator
-        # Taps through these pages with a pretend phone and model. The rest of the suite takes much longer.
-        run: FLIGHT_ONLY='testOwnModel testGuestPairingAndAccountEntry testChoosingYourAI' bash Tests/Flight/run.sh
-      - if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: interface
-          path: |
-            build/TestFlight/ui.*/test.log
-            build/TestFlight/ui.*/fail.png
-            build/TestFlight/ui.*/screenshots/*.png
-          if-no-files-found: ignore
-      - if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: chinese-screens
-          path: |
-            build/TestFlight/bright/qa/*/screenshots/*.png
-            build/TestFlight/bright/qa/*/build.log
-          if-no-files-found: ignore
-  stills:
-    name: Read the Chinese screens
-    needs: mac
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v4
-        with:
-          name: chinese-screens
-          path: stills
-      - run: sudo apt-get update -q && sudo apt-get install -yq tesseract-ocr tesseract-ocr-chi-sim python3-pil
-      - run: python3 Tests/Flight/stills.py stills

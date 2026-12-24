@@ -39,7 +39,8 @@ Chinese follows Apple's own wording: 轻点, 设置, 通话, 配对, 你.
 
 - `make linux` runs the plain logic without a Mac: input policy, whole calls, stop words, loops, notices, receipts, startup, the route and the translations. It takes about a minute and needs Swift 6.2 or later and Python 3.
 - `make test` runs those and the parts that need Apple's frameworks on macOS. Run it before every release.
-- `.github/workflows/checks.yml` runs both, the Rust tests and an unsigned build for every push. It uses no secrets, no signing and no phone. It also packs the free copy, which each run for a push keeps as iOSDive-free for 90 days.
+- `.github/workflows/checks.yml` runs both, the Rust tests and an unsigned build for every push. It keeps the built Rust libraries for the next run. It uses no secrets, no signing and no phone. It also packs the free copy, which each run for a push keeps as iOSDive-free for 90 days.
+- `.github/workflows/interface.yml` is the slow half: the Chinese screens, plain http on the own network and connecting a model, all in a simulator. It doesn't run for a push. Start it before merging into `main`, under Actions or with `gh workflow run interface.yml --ref <branch>`. A pull request to `main` starts it too.
 - `make ui` creates a disposable iOS 27.2 simulator and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
 - `make extended` after preparation runs the remaining asset, application name, gesture timing, native preparation and native connection checks. Offline host tests require a populated Cargo cache.
 - `bash Tests/Flight/run.sh --preview fault-31 fault-42` captures any failure screen by its code.

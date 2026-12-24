@@ -1,16 +1,17 @@
 #!/bin/bash
 # Whether iOS lets the app reach a model on its owner's own network over plain
-# http, and nothing beyond it: Tests/Flight/Network.sh <simulator> <iOSDive.app>
+# http, and nothing beyond it: Tests/Flight/Network.sh <simulator>
 # A small program with the same entries in its Info.plist asks a server on this
-# Mac by its address in the network. Without the entries iOS must refuse.
+# Mac by its address in the network. Without the entries iOS must refuse. The
+# entries come from iOS/app.yml. free.py looks at those of the built app.
 set -euo pipefail
 cd "$(dirname "$0")/../.."
-sim=$1 app=$2
+sim=$1
 work=$(mktemp -d "${TMPDIR:-/tmp}/flight-network.XXXXXXXX")
 server=
 trap 'kill $server 2>/dev/null || true; rm -rf "$work"' EXIT
 address=$(ifconfig | awk '/inet / && $2 !~ /^127\./ {print $2; exit}')
-mkdir "$work/web"
+ruby -ryaml -rjson -e 'puts YAML.load_file("iOS/app.yml").dig("targets", "iOSDive", "info", "properties", "NSAppTransportSecurity").to_json' > "$work/entries.json"
 python3 -I - "$work/port" <<'PY' &
 import http.server, sys
 class Models(http.server.BaseHTTPRequestHandler):
@@ -40,13 +41,13 @@ ask() {
     local name=$1; shift
     mkdir "$work/$name.app"
     cp "$work/network" "$work/$name.app/network"
-    python3 -I - "$name" "$app/Info.plist" "$work/$name.app/Info.plist" <<'PY'
-import plistlib, sys
+    python3 -I - "$name" "$work/entries.json" "$work/$name.app/Info.plist" <<'PY'
+import json, plistlib, sys
 name, source, target = sys.argv[1:]
 info = dict(CFBundleIdentifier="local.divelab.network." + name, CFBundleName=name, CFBundleExecutable="network", CFBundlePackageType="APPL",
             CFBundleVersion="1", CFBundleShortVersionString="1", MinimumOSVersion="27.0", UIDeviceFamily=[1], CFBundleSupportedPlatforms=["iPhoneSimulator"])
 if name == "entries":
-    info["NSAppTransportSecurity"] = plistlib.load(open(source, "rb"))["NSAppTransportSecurity"]
+    info["NSAppTransportSecurity"] = json.load(open(source))
 plistlib.dump(info, open(target, "wb"))
 PY
     xcrun simctl install "$sim" "$work/$name.app"
