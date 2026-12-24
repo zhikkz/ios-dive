@@ -44,6 +44,10 @@ const heard = async (kind, words) => {
     await new Promise(done => { const look = () => { waiting.delete(look); done(); }; waiting.add(look); setTimeout(look, 200); });
   }
 };
+/// The phone has said hello, but it only counts once it asks for its first step.
+const online = async () => {
+  for (const end = Date.now() + 8000; !dive.lines.online(store.phones[0].id); await pause(20)) if (Date.now() > end) throw new Error('the phone never came');
+};
 const count = kind => events.filter(event => event.kind === kind).length;
 const owner = async words => { phone.stdin.write(words + '\n'); await heard('ok', words); };
 /// An agent that names the newest picture it got, unless the scene names another.
@@ -69,6 +73,7 @@ const scene = (name, play) => scenes.push([name, play]);
 let id, one, two, looker;
 scene('nobody gets in before the owner says yes', async () => {
   await heard('connected');
+  await online();
   [{ id }] = store.phones;
   one = agent(store.admit({ name: 'Claude', phone: id }).secret);
   let reply = one('screenshot');
@@ -310,7 +315,7 @@ scene('the server starts again', async () => {
   await halt();
   await serve();
   dive.lines.patience.idle = 0;
-  await pause(1200);
+  await online();
   assert((await one('screenshot')).image);
 });
 scene('something in front of the server says no for once', async () => {
@@ -329,8 +334,8 @@ scene('a changed answer ends it', async () => {
 scene('the owner ends it, and starts it again', async () => {
   await owner('again');
   await heard('connected');
-  let seen; // the first look can be a moment too early
-  for (let tries = 0; !seen?.image && tries < 20; tries++) { await pause(50); seen = await one('screenshot'); }
+  await online();
+  const seen = await one('screenshot');
   assert(seen.image, seen.text);
   assert.equal(events.slice(read).filter(event => event.kind === 'ask').length, 0, 'who was allowed still is');
   await owner('stop');
@@ -389,8 +394,8 @@ scene('paired again, with the same agents', async () => {
   assert.deepEqual(store.phones.map(phone => phone.id), [id]);
   await owner('again');
   await heard('connected');
-  let seen;
-  for (let tries = 0; !seen?.image && tries < 20; tries++) { await pause(50); seen = await one('screenshot'); }
+  await online();
+  const seen = await one('screenshot');
   assert(seen.image, seen.text);
   await owner('stop');
 });
