@@ -1,0 +1,213 @@
+import CoreGraphics
+import Foundation
+
+/// A session in which an agent elsewhere runs the phone, through the owner's own
+/// MCP server. The owner starts it here, allows each agent here, and sees every
+/// step because it is their phone. This iPhone only calls out, and nothing the
+/// microphone hears leaves it.
+@MainActor final class AgentCall: PhoneSteps, PhoneCall {
+    private let quiet = QuietVoice()
+    var voice: any VoiceInput { quiet }
+    private(set) var errors = 0
+    /// It dials again by itself, as long as that makes sense.
+    let mayRejoin = false
+    private(set) var busyAt = 0.0
+    /// An agent may think or do something else for a while.
+    var quietLimit: Double { 600 }
+
+    private var server: AgentServer
+    private let key: Data, send: AgentLink.Send, keep: (AgentServer) -> Void
+    private var link: AgentLink?, pump: Task<Void, Never>?
+    /// Agents that got a no in this session, and the one at work.
+    private var refused = Set<String>(), holder = ""
+    /// What the owner wrote, for the next result.
+    private var notes = [String]()
+    /// The last step and what came of it, in case the server never heard.
+    private var last: (id: String, result: [String: Any])?
+    /// How long the owner has for an answer, and a lost line to come back.
+    var patience = (answer: 45.0, line: 60.0)
+
+    /// `keep` saves whom the owner allowed.
+    init(server: AgentServer, key: Data, send: @escaping AgentLink.Send, keep: @escaping (AgentServer) -> Void) {
+        self.server = server
+        self.key = key
+        self.send = send
+        self.keep = keep
+        super.init()
+    }
+
+    // MARK: Line
+
+    func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
+        self.capture = capture
+        do { link = try await AgentLink.open(server, key: key, send: send) } catch { throw fault(error) }
+        active = true
+        pump = Task { [weak self] in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .milliseconds(20))
+                await self?.follow()
+            }
+        }
+        busyAt = now
+        try await onConnected?()
+        var done = [[String: Any]](), lost = 0.0, tries = 0
+        while active, !Task.isCancelled {
+            do {
+                if link == nil { link = try await AgentLink.open(server, key: key, send: send) }
+                let asked = now
+                guard let step = try await link?.next(done) else {
+                    done = []; lost = 0; tries = 0
+                    // Nothing to do usually takes half a minute to say.
+                    if now - asked < 0.1 { try await Task.sleep(for: .milliseconds(200)) }
+                    continue
+                }
+                done = []; lost = 0; tries = 0
+                guard active else { return }
+                // The server didn't get the result, so it asked again. Once is enough.
+                if let last, last.id == step.id { done = [last.result]; continue }
+                let result = await carryOut(step)
+                last = (step.id, result)
+                done = [result]
+            } catch {
+                guard active, !Task.isCancelled else { return }
+                // Whoever that was, it isn't worth another try.
+                if [.stranger, .impostor].contains(error as? AgentFault) { active = false; throw fault(error) }
+                errors += 1
+                onTrouble?("agent line \((error as? URLError)?.code.rawValue ?? 0)")
+                if lost == 0 { lost = now }
+                if now - lost > patience.line { active = false; throw fault(error) }
+                link = error as? AgentFault == .stale ? nil : link
+                tries += 1
+                try await Task.sleep(for: .seconds(min(0.2 * Double(tries * tries), 5)))
+            }
+        }
+    }
+    private func fault(_ error: Error) -> Error {
+        if error is CancellationError || (error as? URLError)?.code == .cancelled { return CancellationError() }
+        guard let known = error as? AgentFault else { return FlightFault.service(L("Couldn’t reach %@.", server.host), by: server.host).traced("agent line \((error as NSError).code)") }
+        return FlightFault.service(known.message, by: server.host).traced("agent \(known)")
+    }
+    func close() {
+        guard active || link != nil else { return }
+        active = false
+        pump?.cancel(); pump = nil
+        capture = nil
+        forget()
+        // So that the agent hears at once that it is over.
+        if let link { Task { await link.bye() } }
+        link = nil
+    }
+
+    // MARK: From FlightLive
+
+    func arm() {}
+    /// Goes to the agent with its next result.
+    func say(_ text: String) -> Bool {
+        let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
+        notes.append(words)
+        busyAt = now
+        return true
+    }
+
+    // MARK: Steps
+
+    private static let acts: Set = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag"]
+    private static let looks: Set = ["screenshot", "wait"]
+
+    private func carryOut(_ step: AgentStep) async -> [String: Any] {
+        busyAt = now
+        defer { busyAt = now }
+        counters[Self.acts.contains(step.tool) || Self.looks.contains(step.tool) || ["ask_owner", "tell_owner"].contains(step.tool) ? step.tool : "other", default: 0] += 1
+        func result(_ ok: Bool, _ text: String, photo: Data? = nil) -> [String: Any] {
+            var text = text
+            if !notes.isEmpty { text += "\nThe owner writes: " + notes.joined(separator: "\n"); notes = [] }
+            var body: [String: Any] = ["id": step.id, "ok": ok, "text": text]
+            body["image"] = photo?.base64EncodedString()
+            return body
+        }
+        if let no = await turnedDown(step.agent) { return result(false, no) }
+        if step.agent.looks, !Self.looks.contains(step.tool) { return result(false, "This agent may only look at the screen.") }
+        if holder != step.agent.id {
+            holder = step.agent.id
+            // What another agent saw says nothing about what this one means.
+            forget()
+            onAnswer?(step.agent.looks ? L("“%@” can see your screen now.", step.agent.name) : L("“%@” is using your iPhone now.", step.agent.name))
+        }
+        let body = (try? JSONSerialization.jsonObject(with: Data(step.arguments.utf8))) as? [String: Any] ?? [:]
+        func words(_ key: String, _ most: Int) -> String { String((body[key] as? String ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(most)) }
+        switch step.tool {
+        case "ask_owner":
+            let question = words("question", 400)
+            guard !question.isEmpty else { return result(false, "There was no question.") }
+            switch await consent(question, within: patience.answer) {
+            case true?: return result(true, "The owner allows it.")
+            case false?: return result(false, "The owner says no. Don't do it.")
+            case nil: return result(false, "The owner didn't answer, so don't do it. You can ask again later.")
+            }
+        case "tell_owner":
+            let text = words("text", 1000)
+            guard !text.isEmpty else { return result(false, "There was no text.") }
+            onAnswer?(text)
+            return result(true, "The owner got it.")
+        case "screenshot", "wait": break
+        case let tool where Self.acts.contains(tool): break
+        default: return result(false, "There is no such tool.")
+        }
+        guard await awake() else { return result(false, "The iPhone can't be used right now. iOS Dive itself may be open, or the screen sharing is interrupted. Try again in a few seconds.") }
+        var moved = 0.0, jumped = false, done = (ok: true, note: ""), spot: CGPoint?
+        if step.tool == "wait" {
+            await change(within: min(max((body["seconds"] as? NSNumber)?.doubleValue ?? 1, 0.3), 5))
+        } else if Self.acts.contains(step.tool) {
+            let move = PhoneMove.read(step.tool, step.arguments, size: shown?.size ?? (1000, 1000))
+            if case .refused(let why) = move { return result(false, why) }
+            if case .tap(let x, let y) = move { spot = CGPoint(x: x, y: y) }
+            done = await take(move, name: step.tool, moved: &moved, jumped: &jumped)
+            onStep?(done.ok ? .success : .failed)
+        }
+        if moved > 0 {
+            // The next look costs an agent far away seconds, so this one waits for a page that rests.
+            let took = now - moved, held = ["press_and_hold", "type_text"].contains(step.tool) ? took : 0
+            await settle(since: moved, least: jumped ? 0.3 : 0.12 + held, most: took + (jumped ? 2.5 : 1.5), rest: 0.2)
+        } else if now - restAt < 0.2 { await settle(since: restAt - 0.001, least: 0, most: 0.8, rest: 0.2) }
+        // The owner may have opened this app or locked the phone in the meantime.
+        guard await awake(), let look = await look(after: done.ok && moved > 0 ? moved : nil, tap: spot, pixels: true) else {
+            return result(done.ok, (done.ok ? "Done." : done.note) + " There is no picture: the screen is dark or hidden. Call screenshot in a moment.")
+        }
+        return result(done.ok, [moved > 0 && done.ok ? "Done." : "", done.note, look.about + "."].filter { !$0.isEmpty }.joined(separator: " "), photo: look.photo)
+    }
+    /// Only while another app is in front and everything the session needs is there.
+    private func awake() async -> Bool {
+        let end = now + 5
+        while active, !Task.isCancelled, now < end {
+            if alive { return true }
+            try? await Task.sleep(for: .milliseconds(60))
+        }
+        return false
+    }
+    /// The server vouches for an agent, but only the owner of this iPhone lets it in.
+    private func turnedDown(_ agent: (id: String, name: String, looks: Bool)) async -> String? {
+        if refused.contains(agent.id) { return "The owner said no to you. Don't ask again in this session." }
+        if let friend = server.allowed[agent.id], friend.acts || agent.looks { return nil }
+        switch await consent(agent.looks ? L("“%@” wants to see your screen through your server.", agent.name) : L("“%@” wants to see and use this iPhone through your server.", agent.name), within: patience.answer) {
+        case true?:
+            server.allowed[agent.id] = .init(name: agent.name, acts: !agent.looks)
+            keep(server)
+            return nil
+        case false?:
+            refused.insert(agent.id)
+            return "The owner said no to you. Don't ask again in this session."
+        case nil: return "The owner has to allow you on the iPhone first and hasn't answered yet. Ask them to look at it, then try again."
+        }
+    }
+}
+
+/// Sharing the screen comes with the microphone. It keeps the session alive, and
+/// what it hears ends here.
+final class QuietVoice: VoiceInput, @unchecked Sendable {
+    private let lock = NSLock()
+    private var frames: UInt = 0
+    var deliveredFrames: UInt { lock.withLock { frames } }
+    var droppedFrames: UInt { 0 }
+    func pushPCM(_ pcm: Data) { lock.withLock { frames += UInt(pcm.count / 2) } }
+}

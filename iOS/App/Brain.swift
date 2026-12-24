@@ -6,8 +6,9 @@ enum Brain: String, CaseIterable, Sendable {
     /// `own` is a model at any address its owner enters, also on the home network.
     /// `mix` is a speech service and a vision model of the owner's choice, both
     /// paid from their OpenRouter account. Skydive is one OpenAI model that
-    /// listens, watches and acts.
-    case own, mix, skydive
+    /// listens, watches and acts. `agent` is whatever connects to the owner's own
+    /// MCP server, and works without their voice.
+    case own, mix, skydive, agent
     private static let slot = "brain"
     static var chosen: Self {
         get { UserDefaults.standard.string(forKey: slot).flatMap(Self.init) ?? .own }
@@ -17,6 +18,8 @@ enum Brain: String, CaseIterable, Sendable {
     static var open: Bool { UserDefaults.standard.string(forKey: slot) == nil }
     /// Listening and acting are two parts, and the app runs the loop between them.
     var routed: Bool { self != .skydive }
+    /// Its owner types an address instead of signing in somewhere.
+    var typed: Bool { self == .own || self == .agent }
     /// What the app calls it in a sentence or on a button.
     var name: String { routed ? "iOS Dive" : "Skydive" }
     var account: String {
@@ -24,6 +27,7 @@ enum Brain: String, CaseIterable, Sendable {
         case .own: L("your own model")
         case .mix: "OpenRouter"
         case .skydive: "ChatGPT"
+        case .agent: L("your agent server")
         }
     }
     /// Who a failure is about.

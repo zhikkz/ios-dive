@@ -27,7 +27,7 @@ enum QuietLimit {
     static let seconds = 120.0
     /// Sound at the microphone may be the next request, so it gets a little
     /// longer. A television can't hold the call open.
-    static func over(_ quiet: Double, sound: Bool) -> Bool { quiet >= seconds + (sound ? 10 : 0) }
+    static func over(_ quiet: Double, sound: Bool, limit: Double = seconds) -> Bool { quiet >= limit + (sound ? 10 : 0) }
 }
 
 /// Another app can take the microphone for a moment: a video starting, Siri, an

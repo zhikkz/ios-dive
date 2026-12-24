@@ -45,13 +45,7 @@ struct OwnServer: Codable, Equatable, Sendable {
     /// Takes what people paste: without a scheme, with the whole path to the chat,
     /// or typed on a Chinese keyboard.
     static func read(_ typed: String) throws -> Self {
-        var text = String(String.UnicodeScalarView(typed.unicodeScalars.compactMap { mark -> Unicode.Scalar? in
-            switch mark.value {
-            case 0xFF01...0xFF5E: Unicode.Scalar(mark.value - 0xFEE0)
-            case 0x3002: "."
-            default: CharacterSet.whitespacesAndNewlines.contains(mark) || mark.value == 0x200B ? nil : mark
-            }
-        }))
+        var text = plain(typed)
         if !text.contains("://") {
             guard let guess = URLComponents(string: "http://" + text)?.host, !guess.isEmpty else { throw Wrong.unreadable }
             text = (near(guess) || itself(guess) ? "http://" : "https://") + text
@@ -73,6 +67,16 @@ struct OwnServer: Codable, Equatable, Sendable {
         parts.percentEncodedPath = path.isEmpty ? "/v1" : path
         guard let base = parts.url else { throw Wrong.unreadable }
         return Self(base: base)
+    }
+    /// Without spaces, and with the letters of a Chinese keyboard made plain.
+    static func plain(_ typed: String) -> String {
+        String(String.UnicodeScalarView(typed.unicodeScalars.compactMap { mark -> Unicode.Scalar? in
+            switch mark.value {
+            case 0xFF01...0xFF5E: Unicode.Scalar(mark.value - 0xFEE0)
+            case 0x3002: "."
+            default: CharacterSet.whitespacesAndNewlines.contains(mark) || mark.value == 0x200B ? nil : mark
+            }
+        }))
     }
     /// A key as it goes into a header. Nil when it can't be one.
     static func key(_ typed: String) -> String? {

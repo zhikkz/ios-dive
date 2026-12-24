@@ -18,7 +18,7 @@ struct Voice {var talking=false}
 enum PairStore {static func read()throws->Data{Data()}}
 enum FlightPort {static let usual:UInt16=49152;static func remembered()->UInt16? {58104}}
 class Feed {
-    var revisions=0, fences=0, busyAt=0.0
+    var revisions=0, fences=0, busyAt=0.0, quietLimit=QuietLimit.seconds
     func fence(){fences+=1}
     func changeView(_ n:UInt64,after:Double){revisions+=1}
 }
@@ -129,6 +129,9 @@ class Feed {
         precondition(t.quiet(from:20_000,to:20_400){t.voice.talking=$0<20_080}==199)
         t.level=0.6
         precondition(t.quiet(from:20_000,to:20_400)==130)
+        // An agent may be busy elsewhere for longer.
+        t.level=0;t.session?.quietLimit=600
+        precondition(t.quiet(from:20_000,to:21_000)==600)
         print("Passed the two-minute quiet limit")
         print("Passed 12s of failed lookups with input live, two channel resets, driver replacement, view invalidation, silent recovery, app switches and a fold")
     }

@@ -204,7 +204,7 @@ struct OwnForm: View {
     }
 }
 
-private struct Entry: ViewModifier {
+struct Entry: ViewModifier {
     let name: LocalizedStringKey
     let id: String
     func body(content: Content) -> some View {

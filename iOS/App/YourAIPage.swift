@@ -8,6 +8,8 @@ struct YourAIPage: View {
     let use: (Brain) -> Void
     /// Saves a model of the owner's own and says what was wrong otherwise.
     let connect: (RouterSetup, String?) -> String?
+    /// Keeps the server that agents connect to.
+    let pairServer: (AgentServer, Data) -> String?
     let close: () -> Void
     @State private var setup = RouterSetup.saved
     @State private var own = RouterSetup.own
@@ -18,12 +20,14 @@ struct YourAIPage: View {
                 Choice(title: "Your own model", note: "Recommended. Any address, also at home", chosen: brain == .own, id: "ai.own") { use(.own) }
                 Choice(title: "Your own mix", note: "On OpenRouter. Experimental", chosen: brain == .mix, id: "ai.mix") { use(.mix) }
                 Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
+                Choice(title: "Cloud agent (MCP)", note: "Agents use this iPhone through your own server", chosen: brain == .agent, id: "ai.agent") { use(.agent) }
             }
             switch brain {
             case .own:
                 if let given = Binding($own) { OwnSections(setup: given, save: save) } else { OwnForm(save: save, done: close) }
             case .mix: MixSections(setup: $setup)
             case .skydive: Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
+            case .agent: AgentForm(save: pairServer, done: close)
             }
         }
         .scrollDismissesKeyboard(.interactively)

@@ -29,6 +29,8 @@ struct Reading {
     var errors: Int { get }
     /// When it last worked on something its owner asked for.
     var busyAt: Double { get }
+    /// How long it may go on without a request.
+    var quietLimit: Double { get }
 
     /// The screen and sound still arrive.
     var valid: (() -> Bool)? { get set }
@@ -65,4 +67,5 @@ struct Reading {
 }
 extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
+    var quietLimit: Double { QuietLimit.seconds }
 }

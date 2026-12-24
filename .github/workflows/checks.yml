@@ -16,7 +16,7 @@ jobs:
     timeout-minutes: 15
     steps:
       - uses: actions/checkout@v5
-      - run: apt-get update -q && apt-get install -yq python3 make
+      - run: apt-get update -q && apt-get install -yq python3 make nodejs
       - run: make linux
   native:
     name: Gestures and app names

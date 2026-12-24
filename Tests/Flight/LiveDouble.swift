@@ -30,7 +30,7 @@ struct SelfCheckView: View {
                 FlightView(model: model).navigationTitle("Test one tap").navigationBarTitleDisplayMode(.inline)
             }.task { try? await Task.sleep(for: .milliseconds(500)); model.test() }
         } else if kind == 3 || kind == 4 {
-            Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect) {} }
+            Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect, pairServer: live.connect) {} }
         } else {
             Color.white.sheet(isPresented: .constant(true)) { FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound)) }
         }
@@ -47,6 +47,11 @@ enum SelfCheck {
 
 /// No key and no network here.
 enum RouterVault { static func read() -> String? { nil } }
+extension AgentServer {
+    static var saved: Self?
+    static var ready: Bool { saved != nil }
+    static func line(_ base: URL) -> AgentLink.Send { { _, _, _ in throw URLError(.notConnectedToInternet) } }
+}
 enum OwnVault { static func read(_ server: OwnServer) -> String? { nil } }
 enum PhoneSpeech { @discardableResult static func ready(_ language: String?) async throws -> Bool { true } }
 enum RouterProbe {
@@ -61,8 +66,9 @@ enum RouterProbe {
     @Published var phase: SoloPhase = .idle
     @Published var brain = Brain.own
     /// The signed-in states have a model of their own.
-    func use(_ next: Brain) { brain = next; signedIn = next == .own ? RouterSetup.own != nil : ProcessInfo.processInfo.arguments.contains("--test-signed-in") }
+    func use(_ next: Brain) { brain = next; signedIn = next == .own ? RouterSetup.own != nil : next == .agent ? AgentServer.ready : ProcessInfo.processInfo.arguments.contains("--test-signed-in") }
     func connect(_ setup: RouterSetup, key: String?) -> String? { RouterSetup.own = setup; brain = .own; signedIn = true; return nil }
+    func connect(_ server: AgentServer, key: Data) -> String? { AgentServer.saved = server; brain = .agent; signedIn = true; return nil }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false
@@ -179,12 +185,12 @@ enum RouterProbe {
     func signIn(_ next: Brain? = nil) {
         precondition(!signingIn && phase == .idle)
         if let next { use(next) }
-        precondition(!signedIn && brain != .own)
+        precondition(!signedIn && !brain.typed)
         signingIn = true
         account.browserURL = URL(string: "about:blank")
     }
     func cancelSignIn() { signingIn = false; account.browserURL = nil }
-    func signOut() { signedIn = false; if brain == .own { RouterSetup.own = nil } }
+    func signOut() { signedIn = false; if brain == .own { RouterSetup.own = nil }; if brain == .agent { AgentServer.saved = nil } }
     func dismissError() { fault = nil }
     func clear() { lastAnswer = nil; checked = false; dismissError() }
 }

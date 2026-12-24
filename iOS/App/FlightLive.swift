@@ -86,6 +86,7 @@ import AVFAudio
         case .own:RouterSetup.own != nil
         case .mix:RouterVault.saved
         case .skydive:account.signedIn
+        case .agent:AgentServer.ready
         }
     }
     /// Someone who connected an account before there was a recommendation keeps it.
@@ -104,6 +105,12 @@ import AVFAudio
         case .own:RouterSetup.own.map {RouterCall(setup:$0)}
         case .mix:RouterCall(setup:.saved)
         case .skydive:PhoneSession()
+        case .agent:AgentServer.saved.flatMap {server in AgentVault.read().map {key in
+            AgentCall(server:server,key:key,send:AgentServer.line(server.base)) {next in
+                // Unless it was unpaired in the meantime.
+                if AgentServer.saved?.id==next.id {AgentServer.saved=next}
+            }
+        }}
         }
     }
     private var knownPhase="idle"
@@ -184,7 +191,7 @@ import AVFAudio
         let before=brain
         if let next {use(next)}
         // An address is typed, not signed in to.
-        guard !signedIn,brain != .own else {return}
+        guard !signedIn,!brain.typed else {return}
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
@@ -216,6 +223,14 @@ import AVFAudio
         use(.own);signedIn=connected;dismissError()
         return nil
     }
+    /// Keeps the server this iPhone was just paired with and switches to it.
+    func connect(_ server:AgentServer,key:Data)->String? {
+        guard phase == .idle,!signingIn else {return L("Finish the call first.")}
+        do {try AgentVault.write(key)} catch {return (error as? GlideError)?.message ?? L("Unlock your phone to save the key.")}
+        AgentServer.saved=server
+        use(.agent);signedIn=connected;dismissError()
+        return nil
+    }
     func signOut(){
         guard !signingIn,phase == .idle else {return}
         do {
@@ -223,6 +238,7 @@ import AVFAudio
             case .own:try OwnVault.clear();RouterSetup.own=nil
             case .mix:try RouterVault.clear()
             case .skydive:try account.logout()
+            case .agent:try AgentVault.clear();AgentServer.saved=nil
             }
             signedIn=false;lastAnswer=nil;dismissError()
         }
@@ -838,7 +854,7 @@ import AVFAudio
     /// ends without its app, is told once a minute that the call goes on.
     private func forgotten()->Bool {
         if ask != nil || voice.talking {askedAt=now}
-        if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2) {return true}
+        if QuietLimit.over(now-max(askedAt,session?.busyAt ?? 0),sound:level>0.2,limit:session?.quietLimit ?? QuietLimit.seconds) {return true}
         if now-renewedAt>=60 {
             renewedAt=now
             Task {_=await tunnel?.progress()}
@@ -928,7 +944,7 @@ import AVFAudio
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
         if !checking {
-            let message = code=="quiet" ? L("The call ended after 2 minutes without a request.") : reason?.message
+            let message = code=="quiet" ? brain == .agent ? L("The session ended after 10 minutes without a step.") : L("The call ended after 2 minutes without a request.") : reason?.message
             notices.finish(message)
         }
         voice.finish()

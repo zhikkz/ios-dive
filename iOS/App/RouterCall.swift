@@ -6,10 +6,9 @@ import Foundation
 /// fast vision model does the steps. Both run through the owner's OpenRouter
 /// account. With a server of their own, this iPhone listens instead. Each step
 /// sees only the newest screen, so an old one can't mislead it.
-@MainActor final class RouterCall: PhoneCall {
+@MainActor final class RouterCall: PhoneSteps, PhoneCall {
     private let microphone = LiveVoice(rate: 16_000)
     var voice: any VoiceInput { microphone }
-    private(set) var counters = [String: Int]()
     private(set) var errors = 0
     private(set) var mayRejoin = true
     private(set) var setup: RouterSetup
@@ -24,45 +23,15 @@ import Foundation
         session.timeoutIntervalForRequest = patience
         session.httpMaximumConnectionsPerHost = 4
         http = URLSession(configuration: session)
+        super.init()
     }
 
-    var valid: (() -> Bool)?
-    var clear: (() -> Bool)?
-    var perform: ((Gesture) async throws -> Bool)?
-    var onConnected: (() async throws -> Void)?
-    var onAnswer: ((String) -> Void)?
-    var onAsk: ((OwnerAsk) async -> Bool)?
-    var onAsked: ((OwnerAsk) -> Void)?
-    var onStep: ((SessionStep) -> Void)?
-    var onFrame: (() -> Void)?
-    var onError: ((FlightFault?) -> Void)?
-    var onHangup: (() -> Void)?
-    var onTrouble: ((String) -> Void)?
-    var onTalk: (() -> Void)?
-    var reading: (() -> Reading?)?
-
     private var key: String?
-    private var capture: PhoneCapture?
     private var ears: (any Listener)?
-    private var active = false
-    private var now: Double { LinkBox.clock }
-    var alive: Bool { active && valid?() == true }
     private let http: URLSession, patience: Double
 
-    /// The app or screen in front, as FlightLive counts them.
-    private var view: UInt64 = 0
-    private var shown: (image: CGImage, view: UInt64, size: (Double, Double))?
-    private var excused = false
-    /// Something was just typed, so a keyboard most likely covers the lower half.
-    private var typed = false
-    /// When anything changed, and when more did than what moves by itself.
-    private var changedAt = 0.0, restAt = 0.0, seenAt = 0.0, seen = [UInt8]()
-    private var films = FilmWatch()
-    /// Tests with a slow camera wait longer.
-    var slack = 1.0
     private var pump: Task<Void, Never>?, warming: Task<Void, Never>?
     private var line = CallLine()
-    private var asked: (id: UUID, yes: Bool?)?
 
     /// Everything said and done, in words. Pictures are never kept.
     private(set) var history = [[String: Any]]()
@@ -182,7 +151,7 @@ import Foundation
         halted?.sure.cancel(); halted = nil
         ears?.close(); ears = nil
         capture = nil
-        shown = nil
+        forget()
         http.invalidateAndCancel()
         if requests > 0 {
             RouterTally.last = RouterTally(model: hands.name, requests: requests, steps: answers, first: RouterTally.middle(firsts), each: RouterTally.middle(paces), dollars: spent)
@@ -201,11 +170,6 @@ import Foundation
         guard alive else { return }
         microphone.enabled = true
     }
-    func changeView(_ revision: UInt64, after time: Double) {
-        if revision != view { typed = false }
-        view = revision
-    }
-    func fence() {}
     func say(_ text: String) -> Bool {
         let words = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard active, !words.isEmpty, words.utf8.count <= 4000 else { return false }
@@ -216,11 +180,6 @@ import Foundation
         begin(words, gate: Gate(open: true))
         return true
     }
-    func answer(_ id: UUID, _ yes: Bool) {
-        guard asked?.id == id, asked?.yes == nil else { return }
-        asked?.yes = yes
-    }
-
     // MARK: Listening
 
     private func listen(_ heard: HeardWords) {
@@ -398,7 +357,7 @@ import Foundation
         if heldAt == 0 { heldAt = now; counters["held", default: 0] += 1 }
         holdUntil = min(now + 1.4, heldAt + 6)
     }
-    private func held() async {
+    override func held() async {
         while now < holdUntil, active, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }
     }
     /// Nobody talks any more, so the steps that waited go on.
@@ -756,158 +715,25 @@ import Foundation
             return outcome(true, "The owner got it.")
         case .confirm(let question):
             // A no also keeps back what was sent along with the question.
-            return await consent(question) ? outcome(true, "The owner allows it.") : outcome(false, "The owner says no. Don't do it.")
+            hints = 0
+            return await consent(question) == true ? outcome(true, "The owner allows it.") : outcome(false, "The owner says no. Don't do it.")
         case .hangUp(let quoted):
             if PhoneMove.farewell(quoted, heard: words), line.mayHangUp() { over = true; onHangup?(); return outcome(true) }
             return outcome(false, "The owner didn't ask to end the call.")
         case .look(let seconds): patience = seconds; return outcome(true)
-        case .tap(let x, let y):
+        case let move:
             #if DEBUG
-            timings.append("tap \(step.arguments)")
+            if case .tap = move { timings.append("tap \(step.arguments)") }
             #endif
-            if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.tap(x, y)]) ? outcome(true) : outcome(false, "The tap didn't arrive.")
-        case .hold(let x, let y, let seconds):
-            if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
-            moved = now
-            return await deliver([.hold(x, y, seconds)]) ? outcome(true) : outcome(false, "It didn't arrive.")
-        case .taps(let points):
-            for (index, point) in points.enumerated() {
-                await held()
-                if let why = outdated(point.x, point.y, first: first && index == 0) {
-                    counters["moved", default: 0] += 1
-                    return outcome(false, index == 0 ? why : "Only the first \(index) taps were done. " + why)
-                }
-                moved = now
-                guard await deliver([.tap(point.x, point.y)]) else { return outcome(false, "Only the first \(index) taps arrived.") }
-            }
-            return outcome(true)
-        case .gestures(let gestures):
-            var at = now
-            if gestures.contains(where: \.navigation) { jumped = true }
-            if let paste = gestures.firstIndex(where: \.pastes) {
-                let before = seen
-                guard await deliver(Array(gestures[...paste]), each: { at = $0 }) else { moved = at; return outcome(false, "It didn't arrive.") }
-                await settle(since: at, least: 0.25, most: 1)
-                moved = at
-                // iOS may ask first. Return would then go to the question instead of the text.
-                if ScreenSigns.dimmed(before, seen) {
-                    counters["paste-asked", default: 0] += 1
-                    return outcome(false, "The phone seems to ask whether to allow pasting. If so, tap Allow Paste (允许粘贴) and check the text\(paste + 1 < gestures.count ? ", then press Return" : "").")
-                }
-                let ok = await deliver(Array(gestures[(paste + 1)...])) { at = $0 }
-                moved = at
-                return ok ? outcome(true, "The text was pasted. Check that it is there.") : outcome(false, "The text was pasted, but Return didn't arrive.")
-            }
-            let ok = await deliver(gestures) { at = $0 }
-            moved = at
-            return ok ? outcome(true) : outcome(false, step.name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")
+            let (ok, note) = await take(move, name: step.name, first: first, moved: &moved, jumped: &jumped)
+            return outcome(ok, note)
         }
     }
 
-    private func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
-        for gesture in gestures {
-            // Nothing was sent yet, so waiting for a repair is safe.
-            if !gesture.navigation {
-                let limit = now + 6
-                while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
-            }
-            each(now)
-            guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
-            guard (try? await perform(gesture)) == true else { counters["undelivered", default: 0] += 1; return false }
-            switch gesture {
-            case .text(let words), .paste(let words): typed = !words.hasSuffix("\n")
-            case Gesture.back: typed = false
-            case .drag, .erase: break
-            default: typed = false
-            }
-        }
-        return true
-    }
-
-    /// A tap was chosen on one picture. If that part of the screen looks
-    /// different now, the tap would land on something else.
-    private func outdated(_ x: Double, _ y: Double, first: Bool) -> String? {
-        guard let shown, let current = capture?.latestFrame else { return "There is no picture of the screen yet." }
-        if shown.view != view { return "Another app or page came to the front. Look at the new screen." }
-        guard !excused, let change = ScreenPatch.change(shown.image, current, x: x, y: y) else { excused = false; return nil }
-        // A pressed key lights up for a moment, so later taps allow for more.
-        guard change > (first ? 34 : 70) else { return nil }
-        // Something that keeps moving can't block the same tap twice.
-        excused = true
-        return "The screen changed there before the tap. Look at the new screen."
-    }
-
-    private func consent(_ question: String) async -> Bool {
-        let request = OwnerAsk(["text": question])
-        asked = (request.id, nil)
-        hints = 0
-        defer { asked = nil; onAsked?(request) }
-        guard await onAsk?(request) == true else { return false }
-        let end = now + 90
-        while asked?.yes == nil, now < end, active, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(40)) }
-        return asked?.yes == true && active
-    }
-
-    // MARK: Screen
-
-    private func follow() async {
-        guard let capture, capture.lastFrameAt != seenAt, let image = capture.latestFrame else { return }
-        let at = capture.lastFrameAt, before = seen
-        seenAt = at
-        let next = await Task.detached(priority: .userInitiated) { ScreenPatch.outline(image) }.value
-        guard !next.isEmpty else { return }
-        // The screen arrives, even while nobody asks for anything.
-        onFrame?()
-        // iOS draws a pulsing dot while the screen is shared, so a new frame alone says nothing.
-        if films.sees(before, next, at: at) { restAt = at }
-        if ScreenPatch.differs(before, next) { changedAt = at; seen = next }
-    }
-    /// False if the screen still moved when the time was up.
-    @discardableResult private func settle(since: Double, least: Double, most: Double, rest: Double = 0.12) async -> Bool {
-        while active, !Task.isCancelled {
-            let spent = now - since
-            if spent >= most * slack { return now - restAt >= rest }
-            // A frame from before the step says nothing about after it.
-            let still = now - restAt >= rest && seenAt > since
-            // Nothing moved at all: it may only be slow to start.
-            if spent >= least, still, restAt >= since || spent >= least + 0.25 { return true }
-            try? await Task.sleep(for: .milliseconds(12))
-        }
-        return true
-    }
-    /// A finger that lands on an open keyboard scrolls nothing. A busy app may follow
-    /// late, so only a picture from a while after can tell. Without one, it moved.
-    private func still(like before: [UInt8]) async -> Bool {
-        let lifted = now
-        while active, !Task.isCancelled, seenAt < lifted + 0.3, now < lifted + 0.6 {
-            if ScreenSigns.share(before, seen) >= 0.03 { return false }
-            try? await Task.sleep(for: .milliseconds(15))
-        }
-        return active && !Task.isCancelled && seenAt >= lifted + 0.3 && ScreenSigns.share(before, seen) < 0.03
-    }
-    /// Waits for a loading page to show something new.
-    private func change(within seconds: Double) async {
-        let start = now
-        while active, !Task.isCancelled, now - start < seconds {
-            if restAt > start { await settle(since: restAt, least: 0.15, most: 1); return }
-            try? await Task.sleep(for: .milliseconds(30))
-        }
-    }
-    /// `step` is when the last step was sent, if the picture is to show its result,
-    /// and `tap` where it was, if it was one. A tap that changed nothing most
-    /// likely missed, so the model gets to see where it went.
+    /// What the model gets to see. `circle` is how many steps led back to the same screens.
     private func picture(after step: Double? = nil, tap: CGPoint? = nil, circle: Int? = nil) async -> [String: Any]? {
-        guard let capture, let image = capture.latestFrame, ScreenFrame.hasContrast(image) else { return nil }
-        let view = view, side = setup.tuning.side ?? 1024
-        let still = step.map { changedAt < $0 } == true, cross = still || circle != nil ? tap : nil
-        guard let photo = await Task.detached(priority: .userInitiated, operation: { ScreenPatch.photo(image, tall: side, cross: cross) }).value else { return nil }
-        shown = (image, view, (Double(photo.width), Double(photo.height)))
-        counters["pictures", default: 0] += 1
-        var about = hands.pixels ? "The screen now, \(photo.width) by \(photo.height) pixels" : "The screen now"
-        if still { about += ". Nothing on it changed since your last step, so it may still be loading" }
-        if cross != nil { about += ". The red cross isn't part of the screen. It marks where your last tap landed" }
+        guard let look = await look(after: step, tap: tap, marked: circle != nil, tall: setup.tuning.side ?? 1024, pixels: hands.pixels) else { return nil }
+        var about = look.about
         if let circle {
             about += circle == 1 ? ". You did the same thing three times and nothing changed, so it doesn't work"
                 : ". You are going in circles: the last \(circle) steps led back to the same screens twice"
@@ -915,7 +741,7 @@ import Foundation
         }
         return ["role": "user", "content": [
             ["type": "text", "text": about + ":"],
-            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
+            ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + look.photo.base64EncodedString()]],
         ] as [[String: Any]]]
     }
 

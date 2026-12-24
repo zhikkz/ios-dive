@@ -25,6 +25,7 @@ struct SettingsPage: View {
     let brain: Brain
     let use: (Brain) -> Void
     let connect: (RouterSetup, String?) -> String?
+    let pairServer: (AgentServer, Data) -> String?
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
@@ -34,6 +35,7 @@ struct SettingsPage: View {
     @State private var choosing = false
     @State private var mix = RouterSetup.saved
     @State private var own = RouterSetup.own
+    @State private var agents = AgentServer.saved
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
 
@@ -47,7 +49,7 @@ struct SettingsPage: View {
                     FlightRow(title: "Your AI", note: "\(choice)", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
-                if brain != .own {
+                if !brain.typed {
                     Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
                         id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) }
                 }
@@ -88,7 +90,7 @@ struct SettingsPage: View {
                         link: FlightFault.guide)
                 }
             }
-            SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: { signOut(); own = .own })
+            SettingsPrivacy(paired: paired, signedIn: signedIn, brain: brain, forget: { go(.forget) }, signOut: { signOut(); own = .own; agents = .saved })
             FlightSection(title: "About") {
                 Outside(title: "GitHub", note: "zhikkz/ios-dive", icon: "chevron.left.forwardslash.chevron.right", hue: .sky,
                     link: URL(string: "https://github.com/zhikkz/ios-dive")!)
@@ -98,8 +100,8 @@ struct SettingsPage: View {
             Text("iOS Dive \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
-        .sheet(isPresented: $choosing, onDismiss: { mix = .saved; own = .own }) {
-            YourAIPage(brain: brain, use: use, connect: connect) { choosing = false }
+        .sheet(isPresented: $choosing, onDismiss: { mix = .saved; own = .own; agents = .saved }) {
+            YourAIPage(brain: brain, use: use, connect: connect, pairServer: pairServer) { choosing = false }
         }
         .task(id: scene) {
             guard scene == .active else { return }
@@ -115,6 +117,7 @@ extension SettingsPage {
         case .own: own.map { $0.hands.name + " · " + ($0.server?.host ?? "") } ?? L("Add your own model")
         case .mix: L("Your own mix with %@", mix.hands.name)
         case .skydive: L("Skydive by OpenAI")
+        case .agent: agents.map { L("Cloud agent through %@", $0.host) } ?? L("Pair your server")
         }
     }
 }
@@ -126,6 +129,12 @@ private struct SettingsSummary: View {
     let muted: Bool
     let brain: Brain
     private var words: (title: LocalizedStringKey, note: LocalizedStringKey) {
+        if brain == .agent {
+            if !paired { return ("Set up this iPhone", "Pair it on Wi-Fi, then pair your server.") }
+            if !signedIn { return ("Almost ready", "Pair your server under Your AI.") }
+            if muted { return ("The microphone is off", "iOS only shares the screen together with it. What it hears stays on this iPhone.") }
+            return ("Ready to go", "Start a session, and agents you allow can use this iPhone.")
+        }
         if !paired { return ("Set up this iPhone", brain == .own ? "Pair it on Wi-Fi, then add your own model." : "\(L("Pair it on Wi-Fi, then connect %@.", brain.account))") }
         if !signedIn { return ("Almost ready", brain == .own ? "Add your own model under Your AI to start talking." : "\(L("Connect %@ to start talking.", brain.account))") }
         if muted { return ("\(L("%@ can’t hear you", brain.name))", "Turn on the microphone to start talking.") }
@@ -305,18 +314,19 @@ private struct SettingsPrivacy: View {
     @State private var removing = false
     var body: some View {
         FlightSection(title: "Account and privacy",
-            footer: brain == .own ? "Your screen goes to the address you entered. Your voice stays on this iPhone."
+            footer: brain == .agent ? "Your screen goes through your server to the agents you allow. What the microphone hears stays on this iPhone."
+                : brain == .own ? "Your screen goes to the address you entered. Your voice stays on this iPhone."
                 : brain.routed ? "What your calls send and cost is under Your AI. iOS Dive is an independent app."
                 : "Calls use your ChatGPT allowance. iOS Dive is an independent app. Its experimental sign-in may appear as Codex.") {
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
                 link: URL(string: "https://github.com/zhikkz/ios-dive/blob/HEAD/Docs/\(HomeLanguage.shown ? "zh-Hans/" : "")Privacy.md")!)
             if signedIn {
                 Button { leaving = true } label: {
-                    FlightRow(title: "\(brain == .own ? L("Remove address and key") : L("Sign out of %@", brain.account))", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
+                    FlightRow(title: "\(brain == .agent ? L("Unpair from your server") : brain == .own ? L("Remove address and key") : L("Sign out of %@", brain.account))", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                .confirmationDialog(Text(brain == .own ? "Remove your model’s address and key?" : "Sign out of iOS Dive?"), isPresented: $leaving, titleVisibility: .visible) {
-                    Button(brain == .own ? "Remove" : "Sign out", role: .destructive, action: signOut)
+                .confirmationDialog(Text(brain == .agent ? "Unpair from your server?" : brain == .own ? "Remove your model’s address and key?" : "Sign out of iOS Dive?"), isPresented: $leaving, titleVisibility: .visible) {
+                    Button(brain.typed ? "Remove" : "Sign out", role: .destructive, action: signOut)
                 }
             }
             if paired {
