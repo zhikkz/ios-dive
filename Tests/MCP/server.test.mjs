@@ -302,13 +302,24 @@ test('paired again, an iPhone keeps its place and its tokens', async t => {
     const { id, nonce: theirs } = JSON.parse(reply.text);
     return Object.assign(next, { id, key: pairing.key(code, { to: TO, id, phone: mine, server: theirs }) });
   };
+  // The answer of this first try never arrives. What the iPhone has still works.
+  const lost = await pairAgain(phone.id, phone.key);
+  assert.equal(lost.id, phone.id);
+  assert.deepEqual(await phone.next(), {}, 'the session goes on');
+  assert.equal(await phone.start(), 200);
+  assert.deepEqual(await phone.next(), {});
   const next = await pairAgain(phone.id, phone.key);
   assert.equal(next.id, phone.id);
   assert.equal(store.phones.length, 1);
-  assert.equal(await phone.next(), 403, 'the old key is worth nothing now');
-  assert.equal(await phone.start(), 403);
+  assert.equal(await lost.start(), 403, 'only the newest and the one it proved');
+  const early = Object.assign(new Phone(base), { id: phone.id, key: phone.key });
+  assert.equal(await early.start(), 200);
   assert.equal(await next.start(), 200);
   await next.next();
+  assert.equal(await phone.next(), 401, 'the old key is worth nothing now');
+  assert.equal(await phone.start(), 403);
+  assert.equal(await early.next(), 403);
+  assert(!('before' in store.phone(phone.id)));
   const asked = use(secret, 'screenshot'), { do: step } = await next.next();
   next.done = [{ id: step.id, ok: true, text: 'here' }];
   await next.next();
@@ -324,7 +335,7 @@ test('paired again, an iPhone keeps its place and its tokens', async t => {
 });
 
 test('one address can’t take every connection', async t => {
-  const { store, mcp, base } = await dive(t), { port, hostname } = new URL(base), open = [];
+  const { store, mcp, base, use, paired } = await dive(t), { port, hostname } = new URL(base), open = [];
   t.after(() => open.forEach(socket => socket.destroy()));
   let closed = 0;
   for (let turn = 0; turn < 60; turn++) {
@@ -334,6 +345,12 @@ test('one address can’t take every connection', async t => {
   }
   await pause(150);
   assert.equal(closed, 20, 'forty at most');
+  assert(open.slice(0, 20).every(socket => socket.destroyed) && !open.at(-1).destroyed, 'and the oldest have to go');
+  // Neither does it keep out those beside it.
+  const phone = await paired(), living = phone.live(), { secret } = store.admit({ name: 'Claude', phone: phone.id });
+  assert.equal((await use(secret, 'screenshot')).status, 200);
+  phone.stopped = true;
+  await living;
   open.splice(0).forEach(socket => socket.destroy());
   await pause(50);
   // Behind a proxy they are told apart by what it says, and only half-sent requests count.
@@ -349,14 +366,85 @@ test('one address can’t take every connection', async t => {
   };
   const answers = Array.from({ length: 20 }, () => begin('203.0.113.9')), other = begin('203.0.113.10');
   await pause(150);
-  assert.equal(answers.filter(said => said().includes('429')).length, 4, 'sixteen at once');
-  assert.equal(other(), '', 'and someone else isn’t affected');
+  assert.equal(slow.slice(0, 20).filter(socket => socket.destroyed).length, 4, 'sixteen at once');
+  assert(answers.every(said => said() === '') && !slow[20].destroyed && other() === '', 'and someone else isn’t affected');
+  // The phone and an agent may share that address, such as in a hotel.
+  const beside = { 'x-forwarded-for': '203.0.113.9' }, guest = new Phone(behind.base), post = guest.post.bind(guest);
+  guest.post = (path, body, headers) => post(path, body, { ...headers, ...beside });
+  assert.equal(await guest.pair(behind.store.invite()), 200);
+  assert.equal(await guest.start(), 200);
+  const working = guest.live(), token = behind.store.admit({ name: 'Claude', phone: guest.id }).secret;
+  for (let turn = 0; turn < 5; turn++) {
+    Array.from({ length: 16 }, () => begin('203.0.113.9'));
+    assert.equal((await behind.mcp(token, { id: 1, method: 'tools/call', params: { name: 'screenshot' } }, beside)).status, 200);
+  }
+  // Nor do many addresses together.
+  for (let turn = 0; turn < 500; turn++) begin(`2001:db8:${turn % 40}::1`);
+  const held = () => slow.filter(socket => !socket.destroyed).length;
+  for (let tries = 0; tries < 40 && held() > 400; tries++) await pause(50);
+  assert(held() <= 400, String(held()));
+  assert.equal((await behind.mcp(token, { id: 1, method: 'tools/call', params: { name: 'screenshot' } }, beside)).status, 200);
+  assert.equal(await Object.assign(new Phone(behind.base), { id: guest.id, key: guest.key }).start(), 200);
+  guest.stopped = true;
+  await working;
+  // Many requests in one packet leave nothing behind.
+  const packet = connect(Number(port), hostname);
+  packet.on('error', () => {});
+  packet.write('GET /healthz HTTP/1.1\r\nhost: x\r\n\r\n'.repeat(20));
+  await pause(30);
+  packet.destroy();
   assert.equal((await behind.mcp('nope', { id: 1, method: 'ping' }, { 'x-forwarded-for': '203.0.113.11' })).status, 401);
   const reply = await mcp(null, { id: 1, method: 'ping' });
   assert.deepEqual([reply.status, reply.headers.get('connection')], [401, 'close']);
   const health = await fetch(base + '/healthz');
   assert.deepEqual([health.headers.get('connection'), await health.json()], ['close', { ok: true }]);
-  void store;
+});
+
+test('an agent calls something off, and leaves its request open', async t => {
+  const { store, mcp, use, paired } = await dive(t), phone = await paired(), { secret } = store.admit({ name: 'Claude', phone: phone.id });
+  const other = store.admit({ name: 'Other', phone: phone.id }).secret;
+  await phone.next();
+  const call = (id, name, args = {}) => mcp(secret, { id, method: 'tools/call', params: { name, arguments: args } });
+  const off = (token, requestId) => mcp(token, { method: 'notifications/cancelled', params: { requestId, reason: 'The user pressed stop' } });
+  const look = call('a', 'screenshot'), { do: step } = await phone.next(), buy = call(2, 'type_text', { text: 'Yes, buy it', submit: true });
+  await pause(50);
+  // Someone else's request isn't theirs to call off, and neither is one that isn't there.
+  assert.equal((await off(other, 2)).status, 202);
+  assert.equal((await off(secret, '2')).status, 202);
+  assert.equal((await off(secret)).status, 202);
+  assert.equal((await phone.next()).do.id, step.id);
+  assert.equal((await off(secret, 2)).status, 202);
+  assert.equal((await off(secret, 'a')).status, 202);
+  assert.match((await buy).body.result.content[0].text, /Canceled/);
+  phone.done = [{ id: step.id, ok: true, text: 'here' }];
+  assert.deepEqual(await phone.next(), {}, 'nothing more to do, and nobody got the result');
+  await look;
+  const again = use(secret, 'screenshot'), { do: next } = await phone.next();
+  phone.done = [{ id: next.id, ok: true, text: 'here' }];
+  assert.deepEqual(await phone.next(), { took: [next.id] });
+  assert.equal((await again).body.result.isError, false);
+});
+
+test('a no keeps back what was sent along with the question', async t => {
+  const { store, use, paired } = await dive(t), phone = await paired(), one = store.admit({ name: 'One', phone: phone.id }).secret;
+  await phone.next();
+  for (const [first, answer] of [['ask_owner', { ok: false, text: 'The owner says no.' }], ['screenshot', { ok: false, denied: true, text: 'The owner said no to you.' }], ['ask_owner', { ok: true, text: 'The owner allows it.' }]]) {
+    const asked = use(one, first, { question: 'Pay 900?' }), { do: step } = await phone.next(), along = [use(one, 'open_app', { name: 'Shop' }), use(one, 'press', { button: 'home' })];
+    await pause(50);
+    phone.done = [{ id: step.id, ...answer }];
+    const said = await phone.next();
+    await asked;
+    if (answer.ok) {
+      assert.equal(said.do.tool, 'open_app');
+      phone.done = [{ id: said.do.id, ok: true }];
+      phone.done = [{ id: (await phone.next()).do.id, ok: true }];
+      await phone.next();
+      for (const each of along) assert.equal((await each).body.result.isError, false);
+    } else {
+      assert.equal(said.do, undefined, first);
+      for (const each of along) assert.match((await each).body.result.content[0].text, /didn’t allow/);
+    }
+  }
 });
 
 test('strangers neither fill the log nor hide in it', async t => {

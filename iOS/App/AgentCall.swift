@@ -23,6 +23,11 @@ import Foundation
     private var refused = [String: String](), unanswered = [String: Int](), holder = ""
     /// What the owner wrote, to whom, and with which result it went.
     private var notes = [(text: String, to: String, sent: String?)]()
+    /// The newest picture, by the number an agent knows it by. Starts anywhere,
+    /// so that a number from an earlier session is most likely wrong.
+    private var picture = Int.random(in: 100...899)
+    /// Typing was just turned down because the page had changed.
+    private var restless = false
     /// The last step and what came of it, in case the server never heard.
     private var last: (id: String, result: [String: Any])?
     /// Steps begun since the app started. None of them is done again, whatever a server says.
@@ -170,14 +175,16 @@ import Foundation
             guard question.count <= 180 else { return result(false, "The question is too long to be shown whole, so the owner wasn't asked. Ask again in at most 180 characters.") }
             switch await consent(named + question, within: patience.answer) {
             case true?: return result(true, "The owner allows it.")
-            case false?: return result(false, "The owner says no. Don't do it.")
-            case nil: return result(false, "The owner didn't answer, so don't do it. You can ask again later.")
+            // A no also keeps back what was sent along with the question.
+            case false?: forget(); return result(false, "The owner says no. Don't do it.")
+            case nil: forget(); return result(false, "The owner didn't answer, so don't do it. You can ask again later.")
             }
         case "tell_owner":
-            let text = words("text", 1000)
+            // On one line, or the second would look like the app's own.
+            let text = AgentStep.line(words("text", 1000))
             guard !text.isEmpty else { return result(false, "There was no text.") }
             onAnswer?((arrival.isEmpty ? "" : arrival + "\n") + named + text)
-            return result(true, "The owner got it.")
+            return result(true, "It is shown on the iPhone.")
         case "screenshot", "wait": break
         case let tool where Self.acts.contains(tool): break
         default: return result(false, "There is no such tool.")
@@ -190,7 +197,7 @@ import Foundation
             let move = PhoneMove.read(step.tool, step.arguments, size: shown?.size ?? (1000, 1000))
             if case .refused(let why) = move { return result(false, why) }
             if case .tap(let x, let y) = move { spot = CGPoint(x: x, y: y) }
-            if let why = blind(move, drags: step.tool == "drag") {
+            if let why = await blind(move, step.tool, picture: body["picture"].flatMap { Int("\($0)") }) {
                 counters["moved", default: 0] += 1
                 done = (false, why)
             } else { done = await take(move, name: step.tool, moved: &moved, jumped: &jumped) }
@@ -205,17 +212,33 @@ import Foundation
         guard await awake(), let look = await look(after: done.ok && moved > 0 ? moved : nil, tap: spot, pixels: true) else {
             return result(done.ok, (done.ok ? "Done." : done.note) + " There is no picture: the screen is dark or hidden. Call screenshot in a moment.")
         }
-        return result(done.ok, [moved > 0 && done.ok ? "Done." : "", done.note, look.about + "."].filter { !$0.isEmpty }.joined(separator: " "), photo: look.photo)
+        picture += 1
+        return result(done.ok, [moved > 0 && done.ok ? "Done." : "", done.note, look.about + ". This is picture \(picture)."].filter { !$0.isEmpty }.joined(separator: " "), photo: look.photo)
     }
-    /// An agent far away may think for a minute, while the owner goes on using the
-    /// phone. Whatever depends on the screen needs the one it was chosen on.
-    private func blind(_ move: PhoneMove, drags: Bool) -> String? {
-        guard case .gestures(let gestures) = move else { return nil } // A tap is checked where it lands.
-        if gestures.allSatisfy(\.navigation) { return nil }
-        guard let shown else { return "You hadn't seen the screen yet, so nothing was done. Look at it first." }
-        if shown.view != view { return "Another app or page came to the front. Look at the new screen." }
-        if drags, case .drag(let x, let y, _, _, _)? = gestures.first { return outdated(x, y, first: true) }
-        return nil
+    /// An agent far away may think for a minute while the owner goes on using the
+    /// phone, or send several steps at once. Whatever depends on the screen has to
+    /// name the picture it was chosen on, and that has to be what is there now.
+    private func blind(_ move: PhoneMove, _ tool: String, picture chosen: Int?) async -> String? {
+        let again = restless
+        restless = false
+        var gestures = [Gesture]()
+        if case .gestures(let all) = move { gestures = all }
+        if !gestures.isEmpty, gestures.allSatisfy(\.navigation) { return nil }
+        guard let shown, let current = capture?.latestFrame else { return "Nothing was done. Look at the screen first." }
+        guard let chosen else { return "Nothing was done. Say in picture which picture you chose this on, by its number." }
+        guard chosen == picture else { return "Nothing was done, because this was chosen on an older picture. Look at the new screen." }
+        if shown.view != view { return Self.elsewhere }
+        // A tap is checked where it lands.
+        if tool == "drag", case .drag(let x, let y, _, _, _)? = gestures.first { return outdated(x, y, first: true) }
+        guard gestures.contains(where: \.types), !again else { return nil }
+        // Text goes wherever the cursor is, so it needs the page it was meant for.
+        // A page that never rests can't hold it up twice.
+        let film = films.cells, before = shown.image
+        let share = await Task.detached(priority: .userInitiated) { ScreenSigns.share(ScreenPatch.outline(before), ScreenPatch.outline(current), besides: film) }.value
+        if shown.view != view { return Self.elsewhere }
+        guard share > 0.15 else { return nil }
+        restless = true
+        return "The page changed in the meantime, so nothing was typed. Look at the new screen."
     }
     /// Only while another app is in front and everything the session needs is there.
     private func awake() async -> Bool {

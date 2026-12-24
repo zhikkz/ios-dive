@@ -3,9 +3,10 @@ import Foundation
 /// Compares outlines of the screen, as `ScreenPatch.outline` makes them.
 enum ScreenSigns {
     /// How much of the screen changed, from 0 to 1.
-    static func share(_ old: [UInt8], _ new: [UInt8]) -> Double {
+    static func share(_ old: [UInt8], _ new: [UInt8], besides film: [Bool] = []) -> Double {
         guard !old.isEmpty, old.count == new.count else { return 1 }
-        return Double(zip(old, new).count { abs(Int($0) - Int($1)) > 10 }) / Double(old.count)
+        let noted = film.count == new.count
+        return Double(new.indices.count { abs(Int(old[$0]) - Int(new[$0])) > 10 && !(noted && film[$0]) }) / Double(old.count)
     }
     /// The system asks something: it darkens the whole screen behind its
     /// question. A page that only shows something else has brighter parts too.

@@ -60,16 +60,21 @@ export class Store {
     if (!(open.until > this.now())) { this.#drop('pairing.json'); return null; }
     return open.code;
   }
-  /// Only the first to come with the right proof gets it. `known` is its place from before.
-  accept(code, name, makeKey, known = id()) {
+  /// Only the first to come with the right proof gets it. `known` is its place from
+  /// before, and `old` the key that proved it.
+  accept(code, name, makeKey, known = id(), old) {
     if (this.invitation !== code || !this.#drop('pairing.json')) return null;
     const phone = { id: known, name: label(name) || 'iPhone', paired: this.now() };
     phone.key = makeKey(phone.id).toString('base64');
+    // The answer may never reach it. Until it uses the new key, the old one still counts.
+    if (old) phone.before = old;
     this.#write(phone, 'phones', `${phone.id}.json`);
     return phone;
   }
   get phones() { return this.#all('phones'); }
   phone(id) { return ID.test(id ?? '') ? this.#read('phones', `${id}.json`) : null; }
+  /// It has its new key, so the one from before is worth nothing now.
+  settle({ before, ...phone }) { this.#write(phone, 'phones', `${phone.id}.json`); }
   /// Its tokens go with it.
   unpair(id) {
     if (!ID.test(id ?? '') || !this.#drop('phones', `${id}.json`)) return false;

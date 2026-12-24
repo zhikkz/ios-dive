@@ -68,13 +68,13 @@ import Foundation
 
         let capture = PhoneCapture(), camera = Task { @MainActor in while !Task.isCancelled { capture.lastFrameAt = LinkBox.clock; try? await Task.sleep(for: .milliseconds(15)) } }
         func screen(_ seed: Int) -> CGImage { CGImage((0..<48 * 96).map { UInt8(($0 / 48 + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5) }) }
-        var page = 1, app: UInt64 = 0, front = true, ask: OwnerAsk?
+        var page = 1, app: UInt64 = 0, front = true, mended = true, ask: OwnerAsk?
         capture.latestFrame = screen(page)
         func dial() -> AgentCall {
             let call = AgentCall(server: server, key: key, send: send) { server = $0; say("kept", $0.allowed.values.map { "\($0.name) \($0.acts)" }.sorted().joined(separator: ", ")) }
             call.patience = (answer: 1, line: 2)
             call.valid = { front }
-            call.clear = { true }
+            call.clear = { mended }
             call.perform = { gesture in
                 say("gesture", "\(gesture)")
                 try? await Task.sleep(for: .milliseconds(30))
@@ -101,6 +101,9 @@ import Foundation
             case "write": precondition(call.say(String(word.dropFirst(6))))
             case "page": page += 1; capture.latestFrame = screen(page)
             case "app": app += 1; call.changeView(app, after: 0)
+            case "broken": mended = false
+            // Taps work again, with the same app in front.
+            case "mended": app += 1; call.keepView(app, after: 0); mended = true
             case "pair":
                 (server, key) = try await AgentLink.pair(base, code: AgentServer.code(String(word.dropFirst(5)))!, name: "Test iPhone", before: (server, key), send: send)
                 say("paired", server.allowed.values.map(\.name).sorted().joined(separator: ", "))

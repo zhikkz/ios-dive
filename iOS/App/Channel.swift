@@ -81,6 +81,10 @@ enum Gesture:Codable, Equatable {
     var types:Bool {
         switch self {case .text,.paste,.enter,.erase:return true;default:return false}
     }
+    /// Where a finger comes down to press something.
+    var spot:CGPoint? {
+        switch self {case let .tap(x,y),let .hold(x,y,_):return CGPoint(x:x,y:y);default:return nil}
+    }
     var pastes:Bool {if case .paste=self {return true};return false}
     /// The swipe from the left edge.
     static let back=Self.drag(0.004,0.5,0.72,0.5,0.2)

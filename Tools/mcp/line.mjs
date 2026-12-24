@@ -9,6 +9,8 @@ export class Refused extends Error {
   constructor(status, word, what) { super(word); Object.assign(this, { status, word, what }); }
 }
 const no = text => ({ ok: false, text });
+/// The keys a phone may use: its own, and the one from before it paired again.
+const keysOf = phone => [phone?.key, phone?.before].filter(Boolean);
 const PATIENCE = { wait: 25_000, step: 75_000, first: 12_000, idle: 60_000, opening: 30_000, gone: 15_000 };
 
 export class Lines {
@@ -29,9 +31,9 @@ export class Lines {
       throw new Refused(403, 'code', 'pairing refused');
     }
     const mine = nonce(), words = id => ({ to: this.to, id, phone: body.nonce, server: mine });
-    const before = this.store.phone(body.old), known = before
-      && same(pairing.again(Buffer.from(before.key, 'base64'), { to: this.to, name, nonce: body.nonce, id: before.id }), body.kept) ? before.id : undefined;
-    const phone = this.store.accept(code, name, id => pairing.key(code, words(id)), known);
+    const before = this.store.phone(body.old), old = keysOf(before)
+      .find(key => same(pairing.again(Buffer.from(key, 'base64'), { to: this.to, name, nonce: body.nonce, id: before.id }), body.kept));
+    const phone = this.store.accept(code, name, id => pairing.key(code, words(id)), old && before.id, old);
     if (!phone) throw new Refused(403, 'code', 'pairing refused');
     this.store.log({ what: 'paired', phone: phone.id });
     return { id: phone.id, nonce: mine, proof: pairing.answers(code, words(phone.id)).toString('base64') };
@@ -40,16 +42,16 @@ export class Lines {
   open(body) {
     const phone = this.store.phone(body?.phone);
     // Without a known phone the same work is done, for the same time.
-    const key = Buffer.from(phone?.key ?? '', 'base64');
-    const proven = isNonce(body?.nonce) && same(session.asks(key, { to: this.to, id: String(body.phone), phone: body.nonce }), body.proof);
-    if (!phone || !proven) throw new Refused(403, 'phone', 'phone refused');
-    const now = this.now();
+    const used = isNonce(body?.nonce) ? [...keysOf(phone), ''].find(key => same(session.asks(Buffer.from(key, 'base64'), { to: this.to, id: String(body.phone), phone: body.nonce }), body.proof)) : '';
+    if (!phone || !used) throw new Refused(403, 'phone', 'phone refused');
+    if (phone.before && used === phone.key) this.store.settle(phone);
+    const key = Buffer.from(used, 'base64'), now = this.now();
     for (const [id, each] of this.#sessions) if (!each.live && (now - each.at > this.patience.opening)) this.#sessions.delete(id);
     const opening = [...this.#sessions].filter(([, each]) => !each.live && each.phone === phone.id);
     if (opening.length >= 4) this.#sessions.delete(opening[0][0]);
     const words = { to: this.to, id: phone.id, phone: body.nonce, server: nonce(), session: randomBytes(18).toString('base64url') };
     // A recorded greeting gets this far, but only the phone can make the next proof.
-    this.#sessions.set(words.session, { phone: phone.id, key: phone.key, keys: session.keys(key, words), count: 0, live: false, at: now });
+    this.#sessions.set(words.session, { phone: phone.id, key: used, keys: session.keys(key, words), count: 0, live: false, at: now });
     return { session: words.session, nonce: words.server, proof: session.answers(key, words).toString('base64') };
   }
 
@@ -60,8 +62,9 @@ export class Lines {
     const entry = this.#sessions.get(id);
     if (!entry) throw new Refused(401, 'session');
     if (!Number.isSafeInteger(count) || count <= entry.count || !same(session.proof(entry.keys.up, id, count, body), proof)) throw new Refused(401, 'proof');
-    if (this.store.phone(entry.phone)?.key !== entry.key) {
-      this.#end(entry.phone, 'The owner removed this iPhone from the server.');
+    if (!keysOf(this.store.phone(entry.phone)).includes(entry.key)) {
+      // One with the key from before doesn't end the session with the new one.
+      if (this.#lines.get(entry.phone)?.session === id) this.#end(entry.phone, 'The owner removed this iPhone from the server.');
       this.#sessions.delete(id);
       throw new Refused(403, 'phone');
     }
@@ -84,6 +87,10 @@ export class Lines {
       if (step && !step.left) line.heard = [...line.heard.slice(-7), step.id];
       step?.finish(done);
       if (line.heard.includes(done?.id)) took.push(done.id);
+      // A no also keeps back what the agent sent along with its question.
+      if (step && done.ok !== true && (step.tool === 'ask_owner' || done.denied === true)) {
+        for (const other of [...line.todo]) if (other.agent.id === step.agent.id) other.finish(no('Not done, because the owner didn’t allow what was asked before it.'));
+      }
     }
     if (said?.bye === true) {
       this.#end(entry.phone, 'The owner ended the session on the iPhone.');

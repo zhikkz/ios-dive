@@ -76,11 +76,15 @@ struct AgentStep {
         arguments = String(decoding: data, as: UTF8.self)
         self.agent = (agent, Self.name(from["name"] as? String ?? ""), from["look"] as? Bool ?? false)
     }
+    /// Without line breaks and invisible marks.
+    static func line(_ text: String) -> String {
+        String(String.UnicodeScalarView(text.unicodeScalars.map { mark in
+            CharacterSet.controlCharacters.contains(mark) || CharacterSet.newlines.contains(mark) ? " " : mark
+        })).split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
     /// It stands in a question to the owner, so it can't break out of its line.
     static func name(_ text: String) -> String {
-        let plain = String(String.UnicodeScalarView(text.unicodeScalars.map { mark in
-            CharacterSet.controlCharacters.contains(mark) || CharacterSet.newlines.contains(mark) || mark == "“" || mark == "”" ? " " : mark
-        })).split(separator: " ").joined(separator: " ")
+        let plain = line(text.replacing("“", with: " ").replacing("”", with: " "))
         return plain.isEmpty ? L("An agent") : String(plain.prefix(40))
     }
 }

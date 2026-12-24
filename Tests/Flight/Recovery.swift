@@ -21,6 +21,8 @@ class Feed {
     var revisions=0, fences=0, busyAt=0.0, quietLimit=QuietLimit.seconds
     func fence(){fences+=1}
     func changeView(_ n:UInt64,after:Double){revisions+=1}
+    var kept=0
+    func keepView(_ n:UInt64,after:Double){revisions+=1;kept+=1}
 }
 @MainActor final class FlightDriver {
     var readFailures=[String:Int]()

@@ -76,7 +76,9 @@ Tap **Open for agents** on the iPhone and choose **Share Entire Screen**. Once t
 
 - The iPhone asks you before a new agent does anything. Until you allow it, it sees nothing and can do nothing. After a no, or three questions without an answer, it doesn’t ask again in that session.
 - An agent can ask you something or send a message. Its name stands in front of whatever it says. What you write in the app reaches the agent at work with the result of its next step.
-- If you switch to another app while it thinks, it doesn’t type, scroll or tap there. It only gets the new screen.
+- Every picture has a number. For each tap, scroll or text the agent names the one it was looking at, and only the newest counts. Otherwise nothing is done and it gets the new screen. So steps it sends all at once, or after you went to another app or page, don’t land in the wrong place.
+- If you switch to another app while it types a long text, it stops at once and hears how much was typed.
+- When you say no, or nothing, the steps it sent along with the question aren’t done either. When you press stop on the agent’s side, steps that haven’t begun are canceled. One the iPhone is already doing may still finish.
 - End it at any time: stop sharing the screen, or go back to the app and tap the stop button. While iOS Dive is open, nothing is done and no picture is sent.
 - Ten minutes without a step end the session.
 
@@ -93,7 +95,7 @@ iOS only shares the screen together with the microphone, so it still asks for th
 | iPhone ↔ server | New keys for every session. Each message carries an HMAC-SHA256 proof and a rising number, checked both ways. Whatever was changed, repeated or made up isn’t acted on, and no step is done twice. This comes on top of https |
 | Your yes | You start the session and you allow each new agent. Tokens that may only look are held to it on the server and again on the phone |
 | Web pages | A page in a browser can’t call it |
-| Strangers | At most 30 failures a minute from one address, with limits on sizes and on connections from each. A connection that proved nothing is closed at once |
+| Strangers | At most 30 failures a minute from one address, with limits on sizes and on connections from each. A connection that proved nothing is closed at once. When there are too many, the oldest strangers go first, not your phone or an agent with a token |
 | What is kept where | The phone’s key is in the Keychain and only readable while unlocked. The server’s files are readable by you alone, in `~/.ios-dive-mcp` |
 | Log | `node dive-mcp.mjs log` lists who did what kind of step and when, without typed text, app names or pictures. Whoever was turned away is listed apart, by `log --refused` |
 

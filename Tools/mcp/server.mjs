@@ -38,22 +38,19 @@ function place(address) {
   const groups = tail ? [...head, ...Array(Math.max(0, 8 - head.length - tail.length)).fill('0'), ...tail] : head;
   return groups.slice(0, 4).map(group => parseInt(group, 16).toString(16)).join(':') + '::/64';
 }
-/// How many of something each of them has open right now.
-class Crowd {
-  #open = new Map();
-  constructor(most) { this.most = most; }
-  /// Lets one in and returns how to let it out again, or nothing if there are too many.
-  enter(who) {
-    const count = this.#open.get(who) ?? 0;
-    if (count >= this.most) return null;
-    this.#open.set(who, count + 1);
-    let left = false;
-    return () => {
-      if (left) return;
-      left = true;
-      const rest = this.#open.get(who) - 1;
-      if (rest) this.#open.set(who, rest); else this.#open.delete(who);
-    };
+/// Those who haven't proven anything yet, oldest first. When there are too many
+/// from one place, or altogether, the oldest has to go. Nobody new is turned
+/// away, so a stranger can't keep out the phone or an agent beside them.
+class Doorstep {
+  #open = new Set();
+  constructor(each, all) { Object.assign(this, { each, all }); }
+  /// Returns how to leave it again, in either way.
+  enter(who, goAway) {
+    const guest = { who, goAway }, theirs = [...this.#open].filter(each => each.who === who);
+    const [oldest] = theirs.length >= this.each ? theirs : this.#open.size >= this.all ? this.#open : [];
+    if (oldest) { this.#open.delete(oldest); oldest.goAway(); }
+    this.#open.add(guest);
+    return () => { this.#open.delete(guest); };
   }
 }
 
@@ -85,8 +82,11 @@ function parse(bytes) {
 export function createDive(store, { to, origins = [], tls, proxied = false, now = Date.now, patience } = {}) {
   const lines = new Lines(store, { to, now, patience });
   const strangers = new Tally(30, now), busy = new Tally(240, now);
-  // Those who haven't shown a token or a key yet, by address.
-  const doorstep = new Crowd(16);
+  // Half-sent requests to pair or start, and connections that proved nothing so far.
+  const halfway = new Doorstep(16, 400), callers = new Doorstep(40, 600), leaving = new Map();
+  const socketOf = ({ remoteAddress, remotePort }) => `${remoteAddress} ${remotePort}`;
+  // What agents are waiting for, by token and request, so that they can call it off.
+  const calls = new Map(), callOf = (agent, id) => `${agent.id} ${JSON.stringify(id)}`;
   const from = request => {
     const told = proxied ? String(request.headers['x-forwarded-for'] ?? '').split(',').pop().trim() : '';
     return place(isIP(told) ? told : request.socket.remoteAddress ?? '');
@@ -138,6 +138,8 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
       throw new Reply(400, failure(null, -32600, 'Invalid request'));
     }
     const modern = era(request, message), { id, method, params = {} } = message;
+    // Clients say so when their user stops them, and may leave the request itself open.
+    if (method === 'notifications/cancelled') for (const stop of [...calls.get(callOf(agent, params.requestId)) ?? []]) stop();
     if (id === undefined) throw new Reply(202);
     const answer = result => new Reply(200, { jsonrpc: '2.0', id, result: modern ? { resultType: 'complete', ...result, _meta: { [META + 'serverInfo']: SELF } } : result });
     const kept = modern ? { ttlMs: 300_000, cacheScope: 'private' } : {};
@@ -158,11 +160,16 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
       if (!TOOLS.some(tool => tool.name === name)) throw new Reply(200, failure(id, -32602, 'Unknown tool'));
       if (typeof args !== 'object' || !args || Array.isArray(args)) throw new Reply(200, failure(id, -32602, 'Invalid arguments'));
       if (agent.look && !LOOKING.has(name)) return { content: [{ type: 'text', text: 'This token may only look at the screen.' }], isError: true };
-      const started = now(), done = await lines.run(agent, name, args, gone);
+      const started = now(), key = callOf(agent, id), stops = calls.get(key) ?? new Set();
+      calls.set(key, stops);
+      let mine;
+      const done = await lines.run(agent, name, args, stop => { mine = stop; stops.add(stop); gone(stop); });
+      stops.delete(mine);
+      if (!stops.size && calls.get(key) === stops) calls.delete(key);
       store.log({ what: 'step', phone: agent.phone, agent: agent.id, name: agent.name, tool: name, ok: done.ok === true, ms: now() - started });
       // Taken away or run out in the meantime: it doesn't get to see the screen.
       if (!store.agent(/(\S+) *$/.exec(request.headers.authorization)[1])) throw new Reply(401, { error: 'unauthorized' }, { 'www-authenticate': 'Bearer realm="ios-dive", error="invalid_token"' });
-      const content = [{ type: 'text', text: String(done.text ?? (done.ok ? 'Done.' : 'That didn’t work.')).slice(0, 4000) }];
+      const content = [{ type: 'text', text: String(done.text ?? (done.ok ? 'Done.' : 'That didn’t work.')).slice(0, 64_000) }];
       if (typeof done.image === 'string' && /^[A-Za-z0-9+/]+={0,2}$/.test(done.image)) content.push({ type: 'image', data: done.image, mimeType: 'image/jpeg' });
       return { content, isError: done.ok !== true };
     }
@@ -182,7 +189,8 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
       const next = await lines.next({ session: id, count: Number(request.headers['dive-count']), proof: request.headers['dive-proof'], body, closed: then => response.once('close', then) });
       throw new Reply(200, next.body, { 'dive-proof': next.proof });
     }
-    const body = parse(await read(request, LIMITS.small, 5000));
+    const leave = halfway.enter(from(request), () => request.destroy());
+    const body = parse(await read(request, LIMITS.small, 5000).finally(leave));
     try {
       const said = path === '/phone/pair' ? lines.pair(body) : lines.open(body);
       request.known();
@@ -198,11 +206,8 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
 
   async function answer(request, response) {
     let reply, known = false;
-    const leave = doorstep.enter(from(request));
-    request.known = () => { known = true; leave?.(); };
-    response.once('close', () => leave?.());
+    request.known = () => { known = true; leaving.get(socketOf(request.socket))?.(); };
     try {
-      if (!leave) throw new Reply(429, { error: 'too many requests' }, { 'retry-after': '10' });
       const path = String(request.url).split('?')[0];
       if (path === '/mcp') reply = await agents(request, response);
       else if (['/phone/pair', '/phone/start', '/phone/next'].includes(path)) reply = await phones(request, response, path);
@@ -230,12 +235,13 @@ export function createDive(store, { to, origins = [], tls, proxied = false, now 
   const options = { requestTimeout: 30_000, headersTimeout: 10_000, connectionsCheckingInterval: 5000, keepAliveTimeout: 75_000, maxHeaderSize: 16 << 10 };
   const server = tls ? secureServer({ ...options, ...tls, minVersion: 'TLSv1.2', handshakeTimeout: 10_000 }, answer) : plainServer(options, answer);
   server.maxConnections = 800;
-  // One address can't take all of them. Behind a proxy they all come from the proxy.
+  // Some are always left for those who proved who they are. Behind a proxy they all come from the proxy.
   if (!proxied) {
-    const crowd = new Crowd(40);
     server.on('connection', socket => {
-      const leave = crowd.enter(place(socket.remoteAddress ?? ''));
-      if (leave) socket.once('close', leave); else socket.destroy();
+      const name = socketOf(socket), leave = callers.enter(place(socket.remoteAddress ?? ''), () => socket.destroy());
+      const gone = () => { leave(); if (leaving.get(name) === gone) leaving.delete(name); };
+      leaving.set(name, gone);
+      socket.once('close', gone);
     });
   }
   return { server, lines };

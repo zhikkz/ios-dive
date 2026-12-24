@@ -430,7 +430,7 @@ import Foundation
         counters["ahead", default: 0] += 1
         let started = now
         ahead = (app, Task { [weak self] in
-            let ok = await self?.deliver([.open(app)]) == true
+            let ok = if let self { await self.deliver([.open(app)], on: self.view).ok } else { false }
             if let self { timings.append(String(format: "opened %@ while listening: %@ after %.2fs", app, ok ? "yes" : "no", now - started)) }
             return ok
         })
@@ -456,8 +456,8 @@ import Foundation
             // An app that is being opened already holds up everything else.
             var ok = await ahead?.done.value == true
             let looked = seen, page = gesture == .pageDown && typed ? Gesture.higherDown : gesture
-            if !ok || ahead.map({ .open($0.app) }) != gesture { ok = await deliver([page]) }
-            if ok, page == .pageDown, await still(like: looked) { ok = await deliver([.higherDown]) }
+            if !ok || ahead.map({ .open($0.app) }) != gesture { ok = await deliver([page], on: view).ok }
+            if ok, page == .pageDown, await still(like: looked) { ok = await deliver([.higherDown], on: view).ok }
             timings.append(String(format: "instant %@ %.2fs after the voice, took %.2fs", ok ? "done" : "failed", started - quietAt, now - started))
             if ok {
                 history.append(["role": "user", "content": "The owner says: " + words + "\n(iOS Dive already did that by itself.)"])

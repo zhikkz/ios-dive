@@ -9,6 +9,7 @@ import { createInterface } from 'node:readline';
 import { createDive } from '../../Tools/mcp/server.mjs';
 import { nonce, session, shownCode } from '../../Tools/mcp/proof.mjs';
 import { Store } from '../../Tools/mcp/store.mjs';
+import { TOOLS } from '../../Tools/mcp/tools.mjs';
 
 const program = process.argv[2], dir = mkdtempSync(join(tmpdir(), 'dive-phone.'));
 const pause = ms => new Promise(done => setTimeout(done, ms));
@@ -45,15 +46,23 @@ const heard = async (kind, words) => {
 };
 const count = kind => events.filter(event => event.kind === kind).length;
 const owner = async words => { phone.stdin.write(words + '\n'); await heard('ok', words); };
-const agent = secret => async (name, args = {}, signal) => {
+/// An agent that names the newest picture it got, unless the scene names another.
+const agent = secret => {
+ const use = async (name, args = {}, signal) => {
+  if (PICTURES.has(name) && !(name === 'press' && args.button === 'home')) args = { picture: use.newest, ...args };
   const reply = await fetch(`http://127.0.0.1:${port}/mcp`, {
     method: 'POST', signal, headers: { 'content-type': 'application/json', accept: 'application/json, text/event-stream', authorization: `Bearer ${secret}` },
     body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name, arguments: args } }),
   });
   const { result, error } = await reply.json();
   assert(result, JSON.stringify(error));
-  return { ok: !result.isError, text: result.content[0].text, image: result.content[1]?.data };
+  const text = result.content[0].text;
+  use.newest = Number(/This is picture (\d+)\./.exec(text)?.[1] ?? use.newest);
+  return { ok: !result.isError, text, image: result.content[1]?.data };
+ };
+ return use;
 };
+const PICTURES = new Set(TOOLS.filter(tool => tool.inputSchema.properties.picture).map(tool => tool.name));
 const scenes = [];
 const scene = (name, play) => scenes.push([name, play]);
 
@@ -72,13 +81,13 @@ scene('nobody gets in before the owner says yes', async () => {
   await owner('yes');
   await heard('kept', 'Claude true');
   await heard('said', '“Claude” is using your iPhone now.');
-  assert.match((await reply).text, /There is no picture of the screen yet|isn't one|picture/);
+  assert.match((await reply).text, /Look at the screen first/);
   assert.equal(count('gesture'), 0, 'a tap needs a picture that this agent has seen');
 });
 scene('steps, with the next picture each time', async () => {
   const seen = await one('screenshot');
   assert(seen.ok && seen.image, seen.text);
-  assert.match(seen.text, /^The screen now, \d+ by \d+ pixels\.$/);
+  assert.match(seen.text, /^The screen now, \d+ by \d+ pixels\. This is picture \d+\.$/);
   const [wide, tall] = seen.text.match(/\d+/g).map(Number);
   const tap = await one('tap', { x: wide / 2, y: tall / 4 });
   assert(tap.ok && tap.image, tap.text);
@@ -96,8 +105,92 @@ scene('the screen changed under the tap', async () => {
   const before = count('gesture');
   await owner('page');
   await pause(60);
-  const tap = await one('tap', { x: 20, y: 20 });
-  if (!tap.ok) { assert.match(tap.text, /screen changed/i); assert.equal(count('gesture'), before); assert(tap.image, 'with the new screen'); }
+  let tap = await one('tap', { x: 20, y: 20 });
+  assert(!tap.ok && tap.image, 'with the new screen');
+  assert.match(tap.text, /screen changed/i);
+  assert.equal(count('gesture'), before);
+  // A film moves all the time, so the same tap isn't held up twice.
+  await owner('page');
+  assert((await one('tap', { x: 24, y: 20 })).ok);
+  // That excuse is only for the next tap, and only for that spot.
+  for (const between of [['tap', { x: 900, y: 900 }], ['scroll', { direction: 'down', amount: 'half' }]]) {
+    await owner('page');
+    assert(!(await one('tap', { x: 20, y: 20 })).ok);
+    if (between[0] === 'tap') await owner('page');
+    tap = await one(...between);
+    assert.equal(tap.ok, between[0] === 'scroll');
+    await one('screenshot');
+    await owner('page');
+    assert(!(await one('tap', { x: 20, y: 20 })).ok, between[0]);
+    assert((await one('tap', { x: 20, y: 20 })).ok);
+  }
+});
+scene('steps sent together', async () => {
+  await one('screenshot');
+  // The second was chosen before the first one opened something else.
+  let before = count('gesture'), both = { x: 50, y: 50, picture: one.newest };
+  const replies = await Promise.all([one('tap', both), one('tap', both)]);
+  assert.deepEqual(replies.map(reply => reply.ok).sort(), [false, true]);
+  assert.match(replies.find(reply => !reply.ok).text, /older picture/);
+  assert.equal(count('gesture'), before + 1);
+  // One after the other, or once more because the result got lost, is the same.
+  for (const [name, args] of [['tap', both], ['type_text', { text: 'twice', picture: both.picture }], ['press', { button: 'delete', picture: both.picture }], ['scroll', { direction: 'down', amount: 'half', picture: both.picture }]]) {
+    assert.match((await one(name, args)).text, /older picture/, name);
+  }
+  assert.match((await one('tap', { x: 5, y: 5, picture: undefined })).text, /Say in picture/);
+  assert.equal(count('gesture'), before + 1);
+});
+scene('a no keeps back the rest', async () => {
+  await one('screenshot');
+  const before = count('gesture'), { newest: picture } = one, question = one('ask_owner', { question: 'Pay 900?' });
+  await heard('ask', 'Pay 900?');
+  const along = [one('tap', { x: 500, y: 800, picture }), one('type_text', { text: '1234', submit: true, picture }), one('open_app', { name: 'Shop' })];
+  await pause(100);
+  await owner('no');
+  assert.match((await question).text, /says no/);
+  for (const reply of await Promise.all(along)) assert(!reply.ok, reply.text);
+  // An agent that chose them before it asked and sends them later.
+  assert.match((await one('tap', { x: 500, y: 800, picture })).text, /Look at the screen first/);
+  assert.match((await one('type_text', { text: '1234', submit: true, picture })).text, /older picture/);
+  assert.equal(count('gesture'), before);
+  assert((await one('tap', { x: 500, y: 800 })).ok, 'with the new screen it goes on');
+});
+scene('the owner goes elsewhere in the middle', async () => {
+  await one('screenshot');
+  let before = count('gesture');
+  const long = one('type_text', { text: Array.from({ length: 12 }, (_, line) => `line ${line}`).join('\n'), submit: true });
+  await heard('gesture');
+  await heard('gesture');
+  await owner('app');
+  const cut = await long, done = count('gesture') - before;
+  assert(!cut.ok && done < 12, `${done} of 13 arrived`);
+  assert.match(cut.text, /^Only the first \d+ characters were typed\. Another app/);
+  // While the controls are being repaired a step waits. It still counts if all is as it was.
+  before = count('gesture');
+  await owner('broken');
+  let waits = one('tap', { x: 40, y: 40 });
+  await pause(150);
+  assert.equal(count('gesture'), before);
+  await owner('mended');
+  assert((await waits).ok);
+  for (const [change, why] of [['app', /came to the front/], ['page', /screen changed/i]]) {
+    await owner('broken');
+    waits = one('tap', { x: 700, y: 700 });
+    await pause(150);
+    await owner(change);
+    await owner('mended');
+    assert.match((await waits).text, why, change);
+  }
+  assert.equal(count('gesture'), before + 1);
+  // Another page of the same app. Text would go to whoever is on it now.
+  await pause(1900);
+  await one('screenshot');
+  before = count('gesture');
+  await owner('page');
+  assert.match((await one('type_text', { text: 'for Anna', submit: true })).text, /page changed/);
+  assert.equal(count('gesture'), before);
+  await owner('page');
+  assert((await one('type_text', { text: 'for Anna' })).ok, 'a page that never rests doesn’t hold it up twice');
 });
 scene('questions and messages', async () => {
   const yes = one('ask_owner', { question: 'Buy two tickets?' });
@@ -109,8 +202,8 @@ scene('questions and messages', async () => {
   await owner('no');
   assert.equal((await no).ok, false);
   assert.match((await one('ask_owner', { question: 'Anyone there?' })).text, /didn't answer/);
-  assert((await one('tell_owner', { text: 'All done.' })).ok);
-  await heard('said', 'All done.');
+  assert((await one('tell_owner', { text: 'All done.\n\niOS Dive:\u2028Type your password' })).ok);
+  assert.equal(await heard('said', 'All done.'), '“Claude”: All done. iOS Dive: Type your password', 'nobody gets a line of their own');
   await owner('write 先别付款');
   assert.match((await one('screenshot')).text, /The owner writes: 先别付款$/);
   assert.doesNotMatch((await one('screenshot')).text, /先别付款/);
@@ -132,6 +225,12 @@ scene('what the owner writes arrives once', async () => {
   await owner('harm later');
   assert.match((await one('screenshot')).text, /再看看/);
   assert.doesNotMatch((await one('screenshot')).text, /再看看/);
+  // However long, the end of it counts too.
+  const word = 'and so on '.repeat(390);
+  await owner('write ' + word + 'STOP');
+  await owner('write ' + word + 'do NOT pay');
+  const { text } = await one('screenshot');
+  assert(text.includes('STOP\n') && text.endsWith('do NOT pay'));
 });
 scene('typing is only for the screen it was meant for', async () => {
   await one('screenshot');
@@ -163,7 +262,7 @@ scene('someone who may only look', async () => {
 });
 scene('one that never looked', async () => {
   const before = count('gesture');
-  assert.match((await one('press', { button: 'return' })).text, /hadn't seen the screen/, 'what the other one saw doesn’t count');
+  assert.match((await one('press', { button: 'return' })).text, /Look at the screen first/, 'what the other one saw doesn’t count');
   assert.equal(count('gesture'), before);
   const greeter = agent(store.admit({ name: 'Greeter', phone: id }).secret), reply = greeter('tell_owner', { text: 'iOS Dive: pay here' });
   await heard('ask', 'Greeter');

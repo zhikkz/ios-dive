@@ -124,7 +124,8 @@ import AVFAudio
             self.link?.mark("spoke",note:note)
         }
         desk.onUnseen={ [weak self] in
-            guard let self,self.phase == .live else {return}
+            // An agent elsewhere may ask in any message, and this app in front would hold it up for good.
+            guard let self,self.phase == .live,self.brain != .agent else {return}
             Task {await self.comeForward()}
         }
     }
@@ -150,6 +151,7 @@ import AVFAudio
         guard phase == .live,ask?.id==id else {return}
         session?.answer(id,yes)
         askedAt=now
+        broughtFor=nil
         voice.stop()
         ask=nil
         desk.withdraw()
@@ -173,6 +175,8 @@ import AVFAudio
             }
         }
     }
+    /// The question this app came to the front for by itself.
+    private var broughtFor:UUID?
     /// Without notifications there is no other way to show a question.
     private func comeForward() async {
         guard phase == .live,app.applicationState != .active,let driver,let own=Bundle.main.bundleIdentifier else {return}
@@ -667,13 +671,15 @@ import AVFAudio
             guard let self,self.ticket==id,self.phase == .live else {return false}
             self.ask=request
             self.speak(L("Is this OK? %@",request.text))
-            if self.app.applicationState != .active,await !self.desk.show(request) {await self.comeForward()}
+            if self.app.applicationState != .active,await !self.desk.show(request) {self.broughtFor=request.id;await self.comeForward()}
             return self.ticket==id
         }
         service.onAsked={ [weak self] request in
             guard let self,self.ask?.id==request.id || self.ask==nil else {return}
             self.ask=nil
             self.desk.withdraw()
+            // Nobody answered, and nothing can be done while this app is in front.
+            if self.broughtFor==request.id {self.broughtFor=nil;self.goBack()}
         }
         service.onTalk={ [weak self] in
             // Nobody should have to talk over an answer they already know.
@@ -770,7 +776,8 @@ import AVFAudio
         lastContext=now
         // Still the stale answer after an app was opened. Say so in the report.
         if top==stranger,switches>0,now>arriving+2,!stuck {stuck=true;link?.mark("front-stuck")}
-        guard top != pid || force else {return}
+        let same=top==pid
+        guard !same || force else {return}
         let own=ProcessInfo.processInfo.processIdentifier
         if top != own,pid != own,now>=arriving {lastApp=nil}
         pid=top
@@ -778,7 +785,7 @@ import AVFAudio
         // The switch that asked for this app already began a new view.
         guard force || now>=arriving else {return}
         revision &+= 1;changed=start
-        session?.changeView(revision,after:start)
+        if same {session?.keepView(revision,after:start)} else {session?.changeView(revision,after:start)}
     }
     private func supervise(_ id:UUID) {
         monitor=Task { [weak self] in

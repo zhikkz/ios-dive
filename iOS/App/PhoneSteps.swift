@@ -28,8 +28,9 @@ import Foundation
     var alive: Bool { active && valid?() == true }
     var asked: (id: UUID, yes: Bool?)?
 
-    /// The app or screen in front, as FlightLive counts them.
+    /// Counts the apps and screens that came to the front, and what FlightLive calls the last one.
     var view: UInt64 = 0
+    private var revision: UInt64 = 0
     var shown: (image: CGImage, view: UInt64, size: (Double, Double))?
     /// Where a tap was just turned down because the screen changed there.
     var excused: (x: Double, y: Double, at: Double)?
@@ -42,9 +43,12 @@ import Foundation
     var slack = 1.0
 
     func changeView(_ revision: UInt64, after time: Double) {
-        if revision != view { typed = false }
-        view = revision
+        guard revision != self.revision else { return }
+        self.revision = revision
+        view &+= 1
+        typed = false
     }
+    func keepView(_ revision: UInt64, after time: Double) { self.revision = revision }
     func fence() {}
     func answer(_ id: UUID, _ yes: Bool) {
         guard asked?.id == id, asked?.yes == nil else { return }
@@ -59,15 +63,18 @@ import Foundation
     /// Does one step on the phone. `moved` is when it was sent, and `jumped`
     /// that it opens another page. The note is for whoever chose it.
     func take(_ move: PhoneMove, name: String, first: Bool = true, moved: inout Double, jumped: inout Bool) async -> (ok: Bool, note: String) {
+        let start = view
         switch move {
         case .tap(let x, let y):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return (false, why) }
             moved = now
-            return await deliver([.tap(x, y)]) ? (true, "") : (false, "The tap didn't arrive.")
+            let sent = await deliver([.tap(x, y)], on: start)
+            return sent.ok ? (true, "") : (false, sent.why ?? "The tap didn't arrive.")
         case .hold(let x, let y, let seconds):
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return (false, why) }
             moved = now
-            return await deliver([.hold(x, y, seconds)]) ? (true, "") : (false, "It didn't arrive.")
+            let sent = await deliver([.hold(x, y, seconds)], on: start)
+            return sent.ok ? (true, "") : (false, sent.why ?? "It didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
                 await held()
@@ -76,7 +83,8 @@ import Foundation
                     return (false, index == 0 ? why : "Only the first \(index) taps were done. " + why)
                 }
                 moved = now
-                guard await deliver([.tap(point.x, point.y)]) else { return (false, "Only the first \(index) taps arrived.") }
+                let sent = await deliver([.tap(point.x, point.y)], on: start)
+                guard sent.ok else { return (false, "Only the first \(index) taps arrived. " + (sent.why ?? "")) }
             }
             return (true, "")
         case .gestures(let gestures):
@@ -84,7 +92,8 @@ import Foundation
             if gestures.contains(where: \.navigation) { jumped = true }
             if let paste = gestures.firstIndex(where: \.pastes) {
                 let before = seen
-                guard await deliver(Array(gestures[...paste]), each: { at = $0 }) else { moved = at; return (false, "It didn't arrive.") }
+                let pasted = await deliver(Array(gestures[...paste]), on: start) { at = $0 }
+                guard pasted.ok else { moved = at; return (false, pasted.why ?? "It didn't arrive.") }
                 await settle(since: at, least: 0.25, most: 1)
                 moved = at
                 // iOS may ask first. Return would then go to the question instead of the text.
@@ -92,27 +101,49 @@ import Foundation
                     counters["paste-asked", default: 0] += 1
                     return (false, "The phone seems to ask whether to allow pasting. If so, tap Allow Paste (允许粘贴) and check the text\(paste + 1 < gestures.count ? ", then press Return" : "").")
                 }
-                let ok = await deliver(Array(gestures[(paste + 1)...])) { at = $0 }
+                let rest = await deliver(Array(gestures[(paste + 1)...]), on: start) { at = $0 }
                 moved = at
-                return ok ? (true, "The text was pasted. Check that it is there.") : (false, "The text was pasted, but Return didn't arrive.")
+                return rest.ok ? (true, "The text was pasted. Check that it is there.") : (false, "The text was pasted, but Return didn't arrive. " + (rest.why ?? ""))
             }
-            let ok = await deliver(gestures) { at = $0 }
+            let sent = await deliver(gestures, on: start) { at = $0 }
             moved = at
-            return ok ? (true, "") : (false, name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")
+            guard !sent.ok else { return (true, "") }
+            return (false, Self.partly(gestures, sent.count) + (sent.why ?? (name == "open_app" ? "No app opened under that name. Try search." : "It didn't arrive.")))
         default: return (false, "There is no such tool.")
         }
     }
 
-    func deliver(_ gestures: [Gesture], each: (Double) -> Void = { _ in }) async -> Bool {
+    /// How much of a step reached the phone, and why the rest didn't if that is known.
+    struct Delivery { var count = 0, ok = true, why: String? }
+    static let elsewhere = "Another app or page came to the front. Look at the new screen."
+    private static func partly(_ gestures: [Gesture], _ count: Int) -> String {
+        let done = gestures.prefix(count)
+        let typed = done.reduce(0) { if case .text(let words) = $1 { return $0 + words.count } else { return $0 } }
+        if typed > 0 { return count == gestures.count - 1 && gestures.last == .enter ? "The text was typed, but Return wasn't pressed. " : "Only the first \(typed) characters were typed. " }
+        return done.contains(.erase) ? "Only \(count) characters were deleted. " : ""
+    }
+    /// Does them in order, as long as the view they were meant for, `start`, stays in front.
+    /// A long text takes seconds, and its owner may go on using the phone meanwhile.
+    func deliver(_ gestures: [Gesture], on start: UInt64, each: (Double) -> Void = { _ in }) async -> Delivery {
+        excused = nil
+        var sent = Delivery()
+        func stop(_ why: String? = nil) -> Delivery { Delivery(count: sent.count, ok: false, why: why) }
         for gesture in gestures {
-            // Nothing was sent yet, so waiting for a repair is safe.
             if !gesture.navigation {
+                // Nothing was sent yet, so waiting for a repair is safe.
                 let limit = now + 6
-                while alive, clear?() == false, now < limit, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(60)) }
+                var waited = false
+                while alive, clear?() == false, now < limit, !Task.isCancelled { waited = true; try? await Task.sleep(for: .milliseconds(60)) }
+                guard view == start else { return stop(Self.elsewhere) }
+                if waited, let spot = gesture.spot, let why = outdated(spot.x, spot.y, first: true) { return stop(why) }
             }
             each(now)
-            guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
-            guard (try? await perform(gesture)) == true else { counters["undelivered", default: 0] += 1; return false }
+            guard gesture.valid, alive, !Task.isCancelled, let perform else { return stop() }
+            guard (try? await perform(gesture)) == true else {
+                counters["undelivered", default: 0] += 1
+                return stop(gesture.navigation || view == start ? nil : Self.elsewhere)
+            }
+            sent.count += 1
             switch gesture {
             case .text(let words), .paste(let words): typed = !words.hasSuffix("\n")
             case Gesture.back: typed = false
@@ -120,16 +151,19 @@ import Foundation
             default: typed = false
             }
         }
-        return true
+        return sent
     }
 
     /// A tap was chosen on one picture. If that part of the screen looks
     /// different now, the tap would land on something else.
     func outdated(_ x: Double, _ y: Double, first: Bool) -> String? {
+        // Something that keeps moving can't block the same tap twice. Only the next
+        // tap has this excuse, and only near the same spot.
+        let spot = excused
+        excused = nil
         guard let shown, let current = capture?.latestFrame else { return "There is no picture of the screen yet." }
-        if shown.view != view { return "Another app or page came to the front. Look at the new screen." }
-        // Something that keeps moving can't block the same tap twice.
-        if let spot = excused, abs(spot.x - x) < 0.06, abs(spot.y - y) < 0.06, now - spot.at < 90 { excused = nil; return nil }
+        if shown.view != view { return Self.elsewhere }
+        if let spot, abs(spot.x - x) < 0.06, abs(spot.y - y) < 0.06, now - spot.at < 90 { return nil }
         // A pressed key lights up for a moment, so later taps allow for more.
         guard let change = ScreenPatch.change(shown.image, current, x: x, y: y), change > (first ? 34 : 70) else { return nil }
         excused = (x, y, now)

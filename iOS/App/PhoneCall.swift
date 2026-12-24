@@ -59,6 +59,8 @@ struct Reading {
     func arm()
     /// Another app or screen is in front since `time`.
     func changeView(_ revision: UInt64, after time: Double)
+    /// Taps work again after a repair, and the same app is still in front.
+    func keepView(_ revision: UInt64, after time: Double)
     /// Steps planned before now no longer count.
     func fence()
     func say(_ text: String) -> Bool
@@ -67,5 +69,6 @@ struct Reading {
 }
 extension PhoneCall {
     func resume(after previous: any PhoneCall) {}
+    func keepView(_ revision: UInt64, after time: Double) { changeView(revision, after: time) }
     var quietLimit: Double { QuietLimit.seconds }
 }
