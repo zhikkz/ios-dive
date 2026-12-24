@@ -64,10 +64,12 @@ import Foundation
         let choice = "找到两个联系人，要把这条消息发给张三还是李四？"
         for no in ["别发给张三", "先别发给张三", "不要发给张三"] { precondition(SpeechCue.echo(no, of: choice) == .mixed(no, alone: true) && !SpeechCue.stops(no), "\(no) \(SpeechCue.echo(no, of: choice))") }
         precondition(SpeechCue.echo("好的发给张三", of: choice) == .mixed("好的", alone: false) && SpeechCue.echo("don't send the photo to Anna", of: "I'll send the photo to Anna and Tom.") == .mixed("don't send the photo to Anna", alone: true))
-        // Compared on the main thread, with every new word.
-        let long = String(repeating: "明天白天多云，最高气温二十三度，傍晚可能有小雨。", count: 90), began = Date()
+        // Compared on the main thread, with every new word. Counted in its own time, so other tests on the same computer don't matter.
+        func spent() -> Double { var time = timespec(); clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &time); return Double(time.tv_sec) + Double(time.tv_nsec) / 1e9 }
+        let long = String(repeating: "明天白天多云，最高气温二十三度，傍晚可能有小雨。", count: 90), began = spent()
         for _ in 0..<5 { _ = SpeechCue.echo(String(long.prefix(150)), of: long) }
-        precondition(Date().timeIntervalSince(began) < 2)
+        let took = spent() - began
+        precondition(took < 2, "\(took)")
         for yes in ["允许", "确认付款", "好的，付吧", "嗯，同意", "Allow", "go ahead", "Yes please"] { precondition(SpeechCue.agrees(yes), yes) }
         for no in ["不允许", "不行", "取消", "换一个再付", "付款方式", "no", "嗯"] { precondition(!SpeechCue.agrees(no), no) }
         precondition(SpeechCue.units("用 QQ音乐 don't 二十五 7:30 七点半 twenty five 一二三") == ["用", "qq", "音", "乐", "dont", "25", "7", "30", "7", "点", "30", "25", "123"] && SpeechCue.telling("放一首歌") && !SpeechCue.telling("放歌"))

@@ -113,7 +113,8 @@ import Foundation
             var opened = 0.0
             do {
                 // The recognizer is on this iPhone, so nothing has shown yet that the model answers.
-                async let reached: Void = greeted ? () : reach()
+                let first = !greeted
+                async let reached: Void = first ? reach() : ()
                 try await ears.open()
                 try await reached
                 opened = now
