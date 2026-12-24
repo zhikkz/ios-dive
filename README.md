@@ -5,7 +5,7 @@
 
 iOS Dive 直接运行在 iPhone 上，不需要电脑中转。它基于 PallavAg 的 [Mobile Dive](https://github.com/PallavAg/mobile-dive)（Apache-2.0）改写，补上了完整的中文支持，并借鉴南京大学 [MiniSkydive](https://github.com/MiG-NJU/MiniSkydive) 的思路，让操作更跟手。
 
-> **当前状态：早期版本，还没有在真机上验证过。** 逻辑部分有离线测试，界面、手势手感和真实通话还需要在 iPhone 上确认。验证过什么、没验证什么，都写在 [Docs/Checks.md](Docs/Checks.md) 里。没有 TestFlight 版本，需要用 Xcode 自己构建。
+> **当前状态：早期版本，还没有在真机上验证过。** 逻辑部分有离线测试，界面、手势手感和真实通话还需要在 iPhone 上确认。验证过什么、没验证什么，都写在 [Docs/Checks.md](Docs/Checks.md) 里。没有 TestFlight 版本，需要用 Xcode 自己构建，或者下载[未签名的安装包](Docs/zh-Hans/FreeAccount.md)自己签名。
 
 ## 和 Mobile Dive 有什么不同
 

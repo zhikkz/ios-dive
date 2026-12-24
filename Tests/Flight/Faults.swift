@@ -3,7 +3,10 @@ import Foundation
 /// Offline checks of the failure catalogue, port choice and connection plan.
 /// The driver, route and lookup are local stand-ins.
 @MainActor final class RecoveryTunnel {
-    var connected=true, shared=false, displaced=false
+    var shared=false, displaced=false, lost=FlightFault.routeOff
+    /// How many more times the route is found to lead back here.
+    static var lasts=Int.max
+    func holds() async -> Bool {Self.lasts-=1;return Self.lasts>=0}
     var followed=[UInt16](), searches=[Bool](), starts=[UInt16](), closed=0
     static var made=[RecoveryTunnel]()
     init(){Self.made.append(self)}
@@ -40,10 +43,10 @@ import Foundation
     static func check(_ ok:Bool,_ name:String){precondition(ok,name);count+=1}
 
     struct Trial {var fault:FlightFault?;var opens:[UInt16];var path:FlightPath;var routes:[RecoveryTunnel];var said:[String]}
-    static func connect(adverts:[FlightPort.Advert]=[],denied:Bool=false,kind:FlightPath.Kind = .wifi,sweep:FlightDriver.Sweep=FlightDriver.Sweep(),
+    static func connect(adverts:[FlightPort.Advert]=[],denied:Bool=false,kind:FlightPath.Kind = .wifi,sweep:FlightDriver.Sweep=FlightDriver.Sweep(),lasts:Int = .max,
                         leave:((FlightPath)->Void)?=nil,plan:@escaping (UInt16,Int)->(FlightStage,FlightCause)) async -> Trial {
         for key in ["flight.port","flight.port.boot"] {UserDefaults.standard.removeObject(forKey:key)}
-        FlightDriver.plan=plan;FlightDriver.opens=[];FlightDriver.skipped=nil;FlightDriver.sweep=sweep;RecoveryTunnel.made=[]
+        FlightDriver.plan=plan;FlightDriver.opens=[];FlightDriver.skipped=nil;FlightDriver.sweep=sweep;RecoveryTunnel.made=[];RecoveryTunnel.lasts=lasts
         let path=FlightPath();path.kind=kind
         var said=[String](),renewed=0
         let link=FlightConnector(route:RecoveryTunnel(),driver:FlightDriver(),path:path,host:.init(
@@ -206,6 +209,11 @@ import Foundation
         check(t.fault?.code==31 && t.fault?.trace?.contains("searched")==true && t.opens==[49152,49152],"nothing found anywhere")
         t=await connect(sweep:.init(tried:49,answeredForAll:true)){_,_ in (.greeting,.closed)}
         check(t.fault?.code==32,"something answers for the address")
+        // A borrowed VPN that goes away is named, instead of a wrong cause.
+        t=await connect(lasts:0){_,_ in (.done,.none)}
+        check(t.fault?.code==24 && t.opens.isEmpty,"nothing is sent once the VPN is gone")
+        t=await connect(lasts:1){_,_ in (.dial,.timeout)}
+        check(t.fault?.code==24 && t.opens==[49152] && t.routes[0].searches.isEmpty,"no search without a VPN")
         t=await connect(denied:true){_,_ in (.done,.none)}
         check(t.fault==nil,"the usual port needs no Local Network permission")
 

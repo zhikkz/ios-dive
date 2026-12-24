@@ -5,7 +5,7 @@
 
 iOS Dive runs on the iPhone itself, without a computer in between. It is a modified version of [Mobile Dive](https://github.com/PallavAg/mobile-dive) by PallavAg (Apache-2.0). It adds Chinese throughout, and borrows ideas from [MiniSkydive](https://github.com/MiG-NJU/MiniSkydive) by Nanjing University to feel quicker and calmer.
 
-> **Early version, not yet tried on a real iPhone.** The logic has offline tests. The interface, the feel of the gestures and live calls still need a phone. [Checks](Docs/Checks.md) lists what was and wasn't verified. There is no TestFlight release, so you build it with Xcode.
+> **Early version, not yet tried on a real iPhone.** The logic has offline tests. The interface, the feel of the gestures and live calls still need a phone. [Checks](Docs/Checks.md) lists what was and wasn't verified. There is no TestFlight release. Build it with Xcode, or sign [the ready copy for a free account](Docs/FreeAccount.md) yourself.
 
 ## What is different from Mobile Dive
 

@@ -113,6 +113,9 @@ struct LiveView: View {
             .toolbar(.hidden, for: .navigationBar)
             // The touch probe requires its window's root controller to be free
             // of presented controllers. Push it only after the sheet is gone.
+            // The test has its own messages. Coming back to it from LocalDevVPN must
+            // not start what the main page was waiting for.
+            .onChange(of: showTest) { if showTest, model.fault != nil { model.dismissError() } }
             .navigationDestination(isPresented: $showTest) {
                 FlightView(model: setup)
                     .navigationTitle("Test one tap")

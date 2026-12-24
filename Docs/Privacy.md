@@ -2,7 +2,7 @@
 
 [简体中文](zh-Hans/Privacy.md)
 
-iOS Dive is an independent open-source app that you build yourself. It has no server, account, analytics or advertising of its own. This page describes what the code does. It builds on Mobile Dive's notice.
+iOS Dive is an independent open-source app. You build it yourself, or sign the copy that this repository’s checks build from the same source. It has no server, account, analytics or advertising of its own. This page describes what the code does. It builds on Mobile Dive's notice.
 
 ## Before a call
 

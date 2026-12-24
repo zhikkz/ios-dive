@@ -220,9 +220,11 @@ import AVFAudio
         guard app.isProtectedDataAvailable,PairStore.present else {return}
         // Back from LocalDevVPN within moments: go on with the call itself.
         if fault == .routeOff,wanted,signedIn,LocalRoute.waiting {start();return}
-        let install=fault.fix == .prepare, count=tries
+        let install=fault.fix == .prepare, count=tries, call=wanted
         fresh();tries=count+1
         begin(test:true,prepare:install)
+        // Only looked, still not connected: the call is still what they want.
+        if fault == .routeOff {wanted=call}
     }
     func prepareControls(){
         guard supportStep == .offer,phase == .idle,!signingIn,
@@ -335,7 +337,8 @@ import AVFAudio
             restoreData=false
             status=L("Verifying the connection…")
             try await waitActive(id,limit:6)
-            guard connector.route.connected else {path.mark("route-down");throw FlightFault.vpnLost}
+            guard await connector.route.holds() else {path.mark("route-down");throw connector.route.lost}
+            try check(id)
             try await verifyFront(id,control:connector.driver,path:path)
             path.mark("restored")
         }
@@ -436,7 +439,7 @@ import AVFAudio
         func allowed() throws {
             try check(id)
             guard app.applicationState == .active else {throw FlightFault.paused}
-            guard connector.route.connected else {throw FlightFault.vpnLost}
+            guard connector.route.connected else {throw connector.route.lost}
             guard path.kind == .wifi else {throw FlightFault.supportWiFi}
         }
         try allowed()
@@ -554,7 +557,9 @@ import AVFAudio
                 do {
                     try await self.waitActive(id,limit:36)
                     try self.check(id)
-                    guard let control=self.driver,let path=self.link,self.tunnel?.connected==true else {throw FlightFault.vpnLost}
+                    guard let control=self.driver,let path=self.link,let route=self.tunnel else {throw FlightFault.vpnLost}
+                    guard await route.holds() else {throw route.lost}
+                    try self.check(id)
                     try await self.verifyFront(id,control:control,path:path)
                     await self.followFold(id,driver:control)
                     guard self.app.applicationState == .active else {throw CancellationError()}
@@ -765,7 +770,7 @@ import AVFAudio
     /// Reuse only the already approved, still-connected local route. Never
     /// request pairing, start a new VPN or replay an action in the background.
     private func replaceDriver(_ id:UUID,old:FlightDriver) async ->FlightScene? {
-        guard tunnel?.connected==true,let data=try? PairStore.read() else {return nil}
+        guard let tunnel,await tunnel.holds(),let data=try? PairStore.read() else {return nil}
         let replacement=FlightDriver(names:old.names)
         let opened=await replacement.open(data,port:FlightPort.remembered() ?? FlightPort.usual)
         if opened.opening == .ready,old.pose?.folds == true {await replacement.readPose()}

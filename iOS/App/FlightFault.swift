@@ -208,7 +208,7 @@ extension FlightFault {
         message: "iOS Dive couldn’t confirm a safe place to start.",
         steps: ["Keep the phone unlocked and upright, then start again."])
     static let setupTimeout = Self(code: 64, title: "Setup took too long",
-        message: "iOS Dive stopped so the local VPN wouldn’t stay on.",
+        message: "Setup didn’t finish in time, so iOS Dive stopped.",
         steps: ["Tap Try again.", "If it repeats, restart your iPhone."])
 
     static let restoreCellular = Self(code: 65, title: "Turn cellular back on",

@@ -151,7 +151,7 @@
 "iOS Dive couldn’t confirm a safe place to start." = "iOS Dive 无法确认可以安全开始的位置。";
 "Keep the phone unlocked and upright, then start again." = "保持手机解锁并竖着拿，然后重新开始。";
 "Setup took too long" = "设置用时过长";
-"iOS Dive stopped so the local VPN wouldn’t stay on." = "为了不让本地 VPN 一直开着，iOS Dive 已停止。";
+"Setup didn’t finish in time, so iOS Dive stopped." = "设置没有在规定时间内完成，所以 iOS Dive 停止了。";
 "If it repeats, restart your iPhone." = "如果再次出现，请重启 iPhone。";
 "Turn cellular back on" = "请重新打开蜂窝网络";
 "iOS Dive stopped while this iPhone was offline." = "iOS Dive 停止时，这台 iPhone 处于离线状态。";

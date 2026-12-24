@@ -18,13 +18,24 @@ It is the same app with one difference. Before it can control the phone, the app
 
 ## Without a Mac
 
-1. Open [Checks](https://github.com/zhikkz/ios-dive/actions/workflows/checks.yml) on GitHub, choose the latest run that passed and download **iOSDive-free** at the bottom of the page. You have to be signed in. Unpack it to get `iOSDive-free.ipa`.
+1. Open [the runs that passed](https://github.com/zhikkz/ios-dive/actions/workflows/checks.yml?query=event%3Apush+is%3Asuccess) on GitHub, choose the latest and download **iOSDive-free** at the bottom of the page. You have to be signed in. Unpack it to get `iOSDive-free.ipa`. Never take one from a pull request: anyone can open one, and the app would hold your pairing and accounts.
 2. Import that file into your signing tool, and sign and install it with your own Apple ID.
 3. Trust your developer certificate in Settings → General → VPN & Device Management.
 
-The file isn’t signed and contains nobody’s account or device details.
+The file isn’t signed and contains nobody’s account or device details. GitHub keeps it for 90 days. If it is gone, [open an issue](https://github.com/zhikkz/ios-dive/issues/new).
 
 ## With a Mac
+
+Install [Homebrew](https://brew.sh) and [rustup](https://rustup.rs) if you don’t have them, then once:
+
+```sh
+brew install xcodegen
+rustup toolchain install 1.95.0
+rustup target add --toolchain 1.95.0 aarch64-apple-ios
+xcodebuild -downloadComponent MetalToolchain
+```
+
+In the folder of this repository:
 
 ```sh
 FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh --free
@@ -35,9 +46,9 @@ Under Signing & Capabilities of iOSDive, choose your Personal Team and change th
 
 ## The first time
 
-1. Open LocalDevVPN, tap Connect and allow the VPN.
+1. Connect the VPN you chose. In LocalDevVPN, tap Connect and allow the VPN. In your own VPN app, add the line from the table and connect again.
 2. Open iOS Dive, pair as it says and tap **Check connection**.
-3. If you forget to connect later, iOS Dive shows **MD-24**. Tap **Open LocalDevVPN**. It connects, brings you back, and the call you asked for goes on.
+3. If you forget to connect later, iOS Dive shows **MD-24**. Tap **Open LocalDevVPN**. It connects, brings you back, and the call you asked for goes on. If you use your own VPN app, connect it there, come back and start again.
 
 ## Limits of a free account
 

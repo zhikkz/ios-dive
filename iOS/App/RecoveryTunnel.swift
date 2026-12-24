@@ -128,7 +128,17 @@ import Foundation
 
 #if DIVE_FLIGHT
 extension RecoveryTunnel {
-    var connected:Bool { shared || session?.status == .connected }
+    var connected:Bool { shared ? LoopbackProbe.hasTunnel() : session?.status == .connected }
+    /// Another VPN can take the place of a borrowed one at any time, and iOS
+    /// doesn't say so. So ask again whether 10.7.0.1 still leads back here.
+    func holds() async -> Bool {
+        guard connected else { return false }
+        guard shared else { return true }
+        if await LoopbackProbe.returns() { return true }
+        return await LoopbackProbe.returns()
+    }
+    /// What the owner can do about it depends on whose VPN it was.
+    var lost:FlightFault { LocalRoute.borrowed ? .routeOff : .vpnLost }
     /// An observation failure must never hold up cancelling or stopping the VPN.
     /// Every answer also renews the route, which ends by itself without its app.
     func progress() async -> Int {

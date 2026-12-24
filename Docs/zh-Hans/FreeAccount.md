@@ -1,8 +1,8 @@
 # 用免费 Apple 账户安装
 
-付费版和免费版是同一个 App，只差一处：操作手机前，App 要先“连回”这台 iPhone，付费版用自带的 VPN 扩展完成，免费版借用 LocalDevVPN 或你自己的 VPN。原因是 Apple 只允许付费团队签名 VPN 扩展。
+iOS Dive 本身是免费的，这里说的“免费”指你的 Apple 账户。免费账户版和普通版是同一个 App，只差一处：操作手机前，App 要先“连回”这台 iPhone，普通版用自带的 VPN 扩展完成，免费账户版借用 LocalDevVPN 或你自己的 VPN。原因是 Apple 只允许付费团队签名 VPN 扩展。
 
-> 免费版还没有在真机上验证过。遇到问题请[告诉我们](https://github.com/zhikkz/ios-dive/issues/new)，并附上 App 里“详细信息”中的报告。
+> 免费账户版还没有在真机上验证过。遇到问题请[告诉我们](https://github.com/zhikkz/ios-dive/issues/new)，并附上 App 里“详细信息”中的报告。
 
 ## 需要准备
 
@@ -16,13 +16,24 @@
 
 ## 没有 Mac：用 SideStore 之类的工具
 
-1. 在 GitHub 上打开本项目的 [Checks](https://github.com/zhikkz/ios-dive/actions/workflows/checks.yml)，点最新一次成功的运行，下载页面底部的 **iOSDive-free**（需要登录 GitHub）。解压后得到 `iOSDive-free.ipa`。
+1. 在 GitHub 上打开[成功的构建](https://github.com/zhikkz/ios-dive/actions/workflows/checks.yml?query=event%3Apush+is%3Asuccess)，点最新的一次，下载页面底部的 **iOSDive-free**（需要登录 GitHub）。解压后得到 `iOSDive-free.ipa`。不要下载来自 Pull Request 的文件：任何人都能提交，而这个 App 会保存你的配对信息和账户。
 2. 用签名工具导入这个文件，以你自己的 Apple ID 签名并安装。
 3. 在“设置 → 通用 → VPN 与设备管理”中信任你的开发者证书。
 
-这个文件没有签名，也不含任何人的账户或设备信息。
+这个文件没有签名，也不含任何人的账户或设备信息。GitHub 只保留 90 天，如果已经过期，请[告诉我们](https://github.com/zhikkz/ios-dive/issues/new)。
 
 ## 有 Mac：用 Xcode
+
+先装好 [Homebrew](https://brew.sh) 和 [rustup](https://rustup.rs)，然后运行一次：
+
+```sh
+brew install xcodegen
+rustup toolchain install 1.95.0
+rustup target add --toolchain 1.95.0 aarch64-apple-ios
+xcodebuild -downloadComponent MetalToolchain
+```
+
+再到本项目的文件夹里运行：
 
 ```sh
 FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh --free
@@ -33,9 +44,9 @@ open build/TestFlight/src/iOSDive.xcodeproj
 
 ## 第一次使用
 
-1. 打开 LocalDevVPN，轻点 Connect（连接）并允许添加 VPN。
+1. 连接你选的 VPN。用 LocalDevVPN 的话，轻点 Connect（连接）并允许添加 VPN。用自己的 VPN App 的话，按表格加上那一行，再重新连接。
 2. 打开 iOS Dive，按提示配对，然后轻点**检查连接**。
-3. 以后如果忘了连接，iOS Dive 会显示 **MD-24**。轻点**打开 LocalDevVPN**，它会连接好并带你回来，刚才要开始的通话会接着进行。
+3. 以后如果忘了连接，iOS Dive 会显示 **MD-24**。轻点**打开 LocalDevVPN**，它会连接好并带你回来，刚才要开始的通话会接着进行。如果用的是自己的 VPN App，请在那里连接，再回来重新开始。
 
 ## 免费账户的限制
 

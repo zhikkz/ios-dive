@@ -43,13 +43,13 @@ iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的
 | Surge 5.23 或更高版本 | 在增强模式（Enhanced Mode）下，将 `10.7.0.1/32` 加入 `tun-included-routes`，并在 `[IP Rewrite]` 下加入 `10.7.0.1 = reflect`（[文档](https://manual.nssurge.com/features/ip-rewrite.html)） |
 | Shadowrocket 2.2.91 到 2.2.93 | 设置 → 其它（Misc 或 Other）→ Include Route 10.7.0.1/32（也可能显示为“包含路由 10.7.0.1/32”），然后重新连接。[2.2.94 中没有这一项](#shadowrocket-2294) |
 
-这些设置来自各个 App 的文档，或其他在设备上运行的工具。我们没有测试过每一个 App。其他 VPN，包括 Tailscale 和大多数商业 VPN，都不提供这项功能，在通话期间会被取代。
+这些设置来自各个 App 的文档，或其他在设备上运行的工具。我们没有测试过每一个 App。其他 VPN，包括 Tailscale 和大多数商业 VPN，都不提供这项功能。普通版会在通话期间取代它们，用免费 Apple 账户签名的版本则无法和它们一起使用。
 
 ### Shadowrocket 2.2.94
 
 有人反映，2.2.94 中已经没有 Include Route（包含路由）开关。配置中的 TUN Included Routes 不能代替它。[还有人发现](https://github.com/nikiz24/shadowrocket-sidestore-rules)，无论如何都需要那个开关，而且如果列表中只有 `10.7.0.1/32`，就会缺少通往互联网的路由。如果你加过这一项，请将它移除。
 
-在这个版本中，我们不知道还有没有别的办法。请让 Shadowrocket 保持原样，iOS Dive 会在通话期间使用自己的 VPN。之后再重新连接 Shadowrocket。如果你只有通过 VPN 才能访问 OpenAI，请使用上面列出的其他 App。
+在这个版本中，我们不知道还有没有别的办法。请让 Shadowrocket 保持原样，iOS Dive 会在通话期间使用自己的 VPN。之后再重新连接 Shadowrocket。用免费 Apple 账户签名的版本不自带 VPN，通话时请改为连接 LocalDevVPN，或使用上面列出的其他 App。如果你只有通过 VPN 才能访问 OpenAI，请使用上面列出的其他 App。
 
 <a id="read-a-report"></a>
 
@@ -487,7 +487,7 @@ iOS Dive 无法确认可以安全开始的位置。
 
 **设置用时过长**
 
-为了不让本地 VPN 一直开着，iOS Dive 已停止。
+设置没有在规定时间内完成，所以 iOS Dive 停止了。
 
 1. 轻点“重试”。
 2. 如果再次出现，请重启 iPhone。

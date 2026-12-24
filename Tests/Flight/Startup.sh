@@ -10,7 +10,7 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, vpnOff, vpnSlow, vpnOffCheck, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
+enum Scenario:CaseIterable { case staleFront, vpnOff, vpnLooked, vpnSlow, vpnOffCheck, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
@@ -158,6 +158,8 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class RecoveryTunnel {
     func close()async->Bool {trace.append("route-off");return true}
     var connected:Bool {scenario != .routeLost}
+    var lost:FlightFault {.vpnLost}
+    func holds()async->Bool {connected}
     let shared=false,displaced=false
     func progress()async->Int {0}
     func follow(_ port:UInt16)async {}
@@ -166,7 +168,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
         trace.append("route")
         if scenario == .routeFails {throw FlightFault.vpnStart}
         // LocalDevVPN is off at first, in a copy without our own extension.
-        if [.vpnOff,.vpnSlow,.vpnOffCheck].contains(scenario),trace.filter({$0=="route"}).count==1 {throw FlightFault.routeOff}
+        if [.vpnOff,.vpnLooked,.vpnSlow,.vpnOffCheck].contains(scenario),trace.filter({$0=="route"}).count<=(scenario == .vpnLooked ? 2:1) {throw FlightFault.routeOff}
     }
 }
 @MainActor final class Startup {
@@ -228,9 +230,16 @@ cat >> "$swiftfile" <<'SWIFT'
                 c.call?.cancel()
             }
             await c.call?.value
-            if [.vpnOff,.vpnSlow,.vpnOffCheck].contains(s) {
+            if [.vpnOff,.vpnLooked,.vpnSlow,.vpnOffCheck].contains(s) {
                 // Only the owner can connect it, so nothing happens until they return.
                 precondition(c.fault==FlightFault.routeOff && c.follow == nil && c.tries==0 && !trace.contains("open"))
+                if s == .vpnLooked {
+                    // Back from the guide in Safari, and nothing is connected yet.
+                    LocalRoute.waiting=false
+                    c.back()
+                    await c.call?.value
+                    precondition(c.fault==FlightFault.routeOff && !trace.contains("open"))
+                }
                 c.readyForLogin=true
                 LocalRoute.waiting = s != .vpnSlow
                 c.back()
@@ -302,6 +311,8 @@ cat >> "$swiftfile" <<'SWIFT'
                 // Straight back into the call they had asked for.
                 precondition(trace == ["opening","pairing","route","connection-failed","opening","pairing","route","open","connected","context","present"])
                 precondition(c.readyForLogin && !c.checking)
+            } else if s == .vpnLooked {
+                precondition(trace.last=="present" && trace.filter{$0=="open"}.count==1 && !c.checking)
             } else if s == .vpnSlow || s == .vpnOffCheck {
                 // Later, or without a call, only the check. A call never starts by surprise.
                 precondition(!trace.contains("present") && trace.last=="check-passed" && c.checked)

@@ -117,7 +117,14 @@ struct FlightView: View {
                         VStack(spacing: 14) {
                             if let fault {
                                 FaultSteps(fault: fault)
-                                FaultDetailsButton(fault: fault, report: model.report)
+                                HStack(spacing: 28) {
+                                    FaultDetailsButton(fault: fault, report: model.report)
+                                    // For a VPN connected by hand.
+                                    if fault.fix == .openVPN {
+                                        Button("Try again", action: model.test).buttonStyle(FlightTextButton())
+                                            .accessibilityIdentifier("flight.tap.again")
+                                    }
+                                }
                             } else if model.busy || model.pairing {
                                 ProgressView()
                                 Button("Cancel", action: model.stop).buttonStyle(FlightButton(.quiet))

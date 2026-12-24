@@ -13,7 +13,7 @@ final class Report {
     func fact(_ name:String,_ value:String){facts.append(value)}
     func mark(_ stage:String,note:String?=nil){marks.append(stage)}
 }
-@MainActor final class Route {var connected=true,renewals=0;func progress()async->Int{renewals+=1;return 0}}
+@MainActor final class Route {var connected=true;func holds()async->Bool{connected};var renewals=0;func progress()async->Int{renewals+=1;return 0}}
 struct Voice {var talking=false}
 enum PairStore {static func read()throws->Data{Data()}}
 enum FlightPort {static let usual:UInt16=49152;static func remembered()->UInt16? {58104}}

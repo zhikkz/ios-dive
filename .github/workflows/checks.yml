@@ -51,7 +51,10 @@ jobs:
       - name: Copy for a free Apple account
         # Before the other one, which then only adds its extension.
         run: FLIGHT_FETCH_LOCKED=1 bash Tools/free-ipa.sh
-      - uses: actions/upload-artifact@v4
+      - name: Keep it for signing tools
+        # Never from someone else's pull request.
+        if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
         with:
           name: iOSDive-free
           path: build/free/iOSDive-free.ipa

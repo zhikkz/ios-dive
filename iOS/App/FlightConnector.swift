@@ -80,12 +80,17 @@ import Foundation
     private func fault()->FlightFault {
         .opening(finding).traced(finding.last.line+(finding.searched ? " · searched":""))
     }
-    private func alive() throws {
+    private func alive() async throws {
         try host.check()
-        guard route.connected else {path.mark("route-down");throw FlightFault.vpnLost}
+        guard await route.holds() else {
+            try host.check()
+            path.mark("route-down")
+            throw route.lost
+        }
+        try host.check()
     }
     private func knock(_ port:UInt16,_ pairing:Data) async throws -> FlightAttempt {
-        try alive()
+        try await alive()
         await route.follow(port)
         path.mark("opening")
         let result=await driver.open(pairing,port:port)
@@ -112,7 +117,7 @@ import Foundation
         return try await doors(pairing)
     }
     private func search(_ pairing:Data) async throws -> FlightAttempt? {
-        try alive()
+        try await alive()
         host.say(L("Finding where iOS moved its controls…"))
         path.mark("search")
         await route.search(true)
@@ -124,7 +129,7 @@ import Foundation
         try host.check()
         path.mark(result.port == nil ? "search-empty":"search-found",note:"\(result.tried) ports \(result.milliseconds) ms")
         finding.answeredForAll=result.answeredForAll
-        try alive()
+        try await alive()
         guard let port=result.port else {return nil}
         return try await knock(port,pairing)
     }
