@@ -11,6 +11,7 @@ enum RouterVault { static func read() -> String? { nil } }
         replies()
         patience()
         turns()
+        noise()
         print("Passed own addresses, requests, replies and sentences")
     }
 
@@ -55,6 +56,13 @@ enum RouterVault { static func read() -> String? { nil } }
     }
 
     static func requests() {
+        // The same text every time, or a server would read the manual again for each step.
+        var once = Set<Data>()
+        for _ in 0..<20 {
+            let setup = RouterSetup(hands: RouterSetup.Preset.balanced.model)
+            once.insert(try! setup.ask(setup.body([["role": "user", "content": "Open Maps"]], hands: setup.fitted, folds: false), key: nil, within: 60).httpBody!)
+        }
+        precondition(once.count == 1)
         let server = try! OwnServer.read("192.168.1.20:11434")
         var setup = RouterSetup(hands: .own("qwen/seer:32b", at: server), server: server)
         precondition(setup.hands.name == "seer:32b" && !setup.hands.pixels && RouterModel.own("gpt-9", at: server).pixels && !RouterModel.own("gpt-oss:20b", at: server).pixels)
@@ -154,6 +162,23 @@ enum RouterVault { static func read() -> String? { nil } }
                                 (#"{"error":{"message":"Rate limit reached. Please try again in 6s."}}"#, 429), (#"{"error":{"message":"账户余额不足"}}"#, 402), ("", 429)] { precondition(OwnServer.meant(429, Data(words.utf8)) == status, words) }
         precondition(OwnServer.meant(500, Data("billing".utf8)) == 500)
         precondition(lasts(true, 400).tries == 1 && lasts(true, 404).tries == 1 && lasts(true, 400, proven: true).tries == 4 && lasts(false, 400).tries == 9)
+    }
+
+    /// A quiet room, and a car: a voice is what is louder than usual there.
+    static func noise() {
+        func heard(_ room: Int32, _ voice: Int32, silent: Int32 = 20) -> (alone: Int, spoken: Int) {
+            var noise = RoomNoise(), alone = 0, spoken = 0, at = 100.0
+            for index in 0..<1000 {
+                // Six seconds of the room, then words with short gaps.
+                let speaks = index >= 600 && index % 40 < 30, loud = noise.rises(speaks ? max(voice, room) : room + Int32(index % 7) * silent, at: at)
+                if index > 480, index < 600, loud { alone += 1 }
+                if speaks, loud { spoken += 1 }
+                at += 0.01
+            }
+            return (alone, spoken)
+        }
+        let quiet = heard(60, 6000), car = heard(2200, 9000), softly = heard(60, 1000)
+        precondition(quiet == (0, 300) && car == (0, 300) && softly == (0, 300), "\(quiet) \(car) \(softly)")
     }
 
     static func turns() {

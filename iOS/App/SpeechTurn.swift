@@ -111,3 +111,22 @@ struct SpeechTurn {
         return names.reduce(into: []) { if !$0.contains($1) { $0.append($1) } }
     }
 }
+
+/// Tells a voice from a room that is never quiet, such as a car or a fan. It is
+/// good enough to start thinking, not to decide that a sentence is over.
+struct RoomNoise {
+    private var quietest = [Int32](), peak: Int32 = 0, began = 0.0
+    /// Whether a peak is more than what the room does all the time.
+    mutating func rises(_ loudest: Int32, at now: Double) -> Bool {
+        peak = max(peak, loudest)
+        if now - began >= 0.05 {
+            quietest.append(peak)
+            if quietest.count > 80 { quietest.removeFirst() }
+            peak = 0; began = now
+        }
+        // Nobody speaks for four seconds without a gap, so the quietest moment
+        // of them is the room. Until then, and in a quiet one, 900 is loud.
+        let room = quietest.count == 80 ? quietest.min()! : 0
+        return Double(loudest) > max(900, 2.5 * Double(room))
+    }
+}

@@ -10,7 +10,7 @@
 
 | 检查 / Check | 内容 / What it covers |
 |---|---|
-| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、36 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 36 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
+| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、39 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 39 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
 | Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
 | Mac: Apple frameworks | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
 | Mac: Local network | 模拟器里的小程序带着同样的设置，用 `http://` 能连上局域网地址，连不上其他网站 / A small program with the same settings reaches an address in the network over plain http, and no website |
@@ -22,6 +22,14 @@
 模拟通话使用真实的 `RouterCall`，但识别文字、模型回答、屏幕和手机都是假的。它们证明的是逻辑和先后顺序，不是真实的速度或准确率。
 
 The made-up calls run the real `RouterCall`. The recognized words, the model's answers, the screen and the phone are invented. They prove logic and order, not real speed or accuracy.
+
+在模拟的通话里，屏幕上方三分之一一直在播放视频，完成同样的五步从 6.3 秒降到 4.2 秒。这里模型几乎立刻回答，所以差别只是等待时间，不代表真机速度。
+
+In a made-up call with a video playing on a third of the screen, the same five steps took 4.2 s instead of 6.3 s. The pretend model answers at once, so this is only the waiting, not the speed of a phone.
+
+滚动、长按和留在当前 App 的改动来自 Mobile Dive 1.0 (31)。它的作者在 iPhone 18 Pro 上测过，见 [Mobile Dive 的记录](Mobile-Dive-checks.md)。合并后的版本还没有在真机上测过。
+
+Scrolling, long presses and staying in the app come from Mobile Dive 1.0 (31), whose author measured them on an iPhone 18 Pro. What was merged and changed here hasn't been on a phone.
 
 ## 没有做的 / What didn't
 
@@ -35,4 +43,4 @@ The made-up calls run the real `RouterCall`. The recognized words, the model's a
 
 ## 第一次在手机上试 / First run on a phone
 
-建议按这个顺序，每一步都不涉及付款或发送：测试一次轻点 → 打开计算器算一道题 → 在备忘录里输入一句中文 → 连续滑动时说“停” → 打开“朗读回复”后边听边说“停”。
+建议按这个顺序，每一步都不涉及付款或发送：测试一次轻点 → 打开计算器算一道题 → 在备忘录里输入一句中文 → 键盘还开着时说“往下滑” → 在全屏视频里说“往下滑” → 长按一个 App 图标 → 连续滑动时说“停” → 打开“朗读回复”后边听边说“停”。

@@ -61,6 +61,7 @@ import Foundation
 }
 
 @main @MainActor enum CallChecks {
+    static var times = [String]()
     static func main() async {
         SpeechChoice.aloud = true
         SpeechCue.warm()
@@ -68,11 +69,12 @@ import Foundation
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
                                                     ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
-                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff]
+                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
         precondition(LinkBox.clock - start < 40)
+        times.forEach { print($0) }
         print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, bad hearing, answers in one breath, dropped lines, instant steps, languages and servers of one's own")
     }
 
@@ -478,6 +480,8 @@ import Foundation
     /// Whole commands need no model, in either language.
     static func instantly() async {
         let scene = Scene("instantly")
+        var page = 0
+        scene.shows = { _ in page += 1; return Scene.screen(page) }
         await scene.start()
         scene.desk.hear("往下", finished: 0.9)
         await scene.until("the scroll") { scene.gestures.count == 1 }
@@ -498,6 +502,79 @@ import Foundation
         scene.desk.hear("Open Maps.", final: true)
         await scene.until("Maps") { scene.gestures.last == .open("maps") }
         scene.check("once each, and no model", scene.gestures.count == 4 && scene.desk.asked.isEmpty)
+        scene.end()
+    }
+    /// 往下滑 with a keyboard open: a finger that lands on it moves nothing.
+    static func scrollsAboveKeys() async {
+        let scene = Scene("scrollsAboveKeys")
+        scene.shows = { if $0 == .higherDown { Scene.screen(4) } else { nil } }
+        scene.desk.answer = { turn, _ in [turn == 0 ? .step("type_text", #"{"text":"晚安"}"#) : .step("reply", #"{"text":"写好了"}"#)] }
+        await scene.start()
+        scene.desk.hear("往下滑", final: true)
+        await scene.until("the higher one") { scene.gestures == [.pageDown, .higherDown] }
+        // Once it typed something, it knows where the keyboard is.
+        scene.desk.hear("写晚安", final: true)
+        await scene.until("the words") { scene.said == ["写好了"] }
+        let count = scene.gestures.count
+        scene.desk.hear("往下滑", final: true)
+        await scene.pause(0.8)
+        scene.check("only from above", scene.gestures.count == count + 1 && scene.gestures.last == .higherDown)
+        // 停 right after the first one means no second one.
+        scene.desk.hear("回到桌面", final: true)
+        await scene.until("home") { scene.gestures.last == .home }
+        await scene.pause(0.2)
+        scene.desk.hear("往下滑", final: true)
+        await scene.until("the first") { scene.gestures.last == .pageDown }
+        scene.desk.hear("停", latest: "停")
+        await scene.pause(0.8)
+        scene.check("no second one", scene.gestures.last == .pageDown)
+        scene.end()
+    }
+    /// A page with a video never rests, and is no reason to wait or to ask again.
+    static func films() async {
+        let scene = Scene("films")
+        scene.desk.answer = { turn, _ in [turn < 4 ? .step("tap", "{\"target\":\"\(turn)\",\"x\":500,\"y\":\(300 + turn * 100)}") : .step("reply", #"{"text":"好了"}"#)] }
+        await scene.start()
+        // A third of the screen plays all the time.
+        var frame = 0
+        let film = Task { @MainActor in
+            while !Task.isCancelled {
+                frame += 1
+                var cells = Scene.screen(1)
+                for place in 0..<cells.count / 3 { cells[place] = UInt8((place / 48 * 11 + frame * 40) % 250) }
+                scene.show(cells)
+                try? await Task.sleep(for: .milliseconds(30))
+            }
+        }
+        let start = LinkBox.clock
+        scene.desk.hear("把这几个都点了", final: true)
+        await scene.until("the end", 15) { scene.said == ["好了"] }
+        film.cancel()
+        // Only before the first step does it have to find out.
+        scene.check("no more requests than steps", scene.desk.asked.count <= 6)
+        times.append(String(format: "films %.2fs, %d requests, %d restarts", LinkBox.clock - start, scene.desk.asked.count, scene.call.counters["restarted"] ?? 0))
+        scene.end()
+    }
+    /// A finger that stays down, and a command that answers a question instead.
+    static func holds() async {
+        let scene = Scene("holds")
+        scene.shows = { if case .hold = $0 { Scene.screen(3) } else { nil } }
+        scene.desk.answer = { turn, _ in
+            turn == 0 ? [.step("press_and_hold", #"{"target":"照片","x":500,"y":400}"#)] : turn == 1 ? [.step("reply", #"{"text":"要用哪个 App 发？"}"#)] : [.step("reply", #"{"text":"发好了"}"#)]
+        }
+        await scene.start()
+        scene.desk.hear("把这张照片发给妈妈", final: true)
+        await scene.until("the question") { scene.said == ["要用哪个 App 发？"] }
+        scene.check("one long press", scene.gestures == [.hold(0.5, 0.4, Gesture.press)])
+        // Opening it by itself would drop what it is for.
+        scene.desk.hear("打开微信", finished: 0.9)
+        scene.desk.hear("打开微信。", final: true)
+        await scene.until("the end") { scene.said.last == "发好了" }
+        scene.check("the model got the answer", scene.gestures.count == 1 && scene.desk.request(2).contains("打开微信"))
+        // Without a question it is a command again.
+        scene.desk.hear("回到桌面", final: true)
+        await scene.until("home") { scene.gestures.last == .home }
+        scene.check("no model", scene.desk.asked.count == 3)
         scene.end()
     }
     /// A language the recognizer turns down is left out, instead of ending the call.

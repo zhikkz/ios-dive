@@ -14,6 +14,7 @@ enum RouterVault { static func read() -> String? { nil } }
         }
         precondition(read("tap", #"{"x":294,"y":640,"then":[{"target":"5","x":147,"y":320}]}"#) == .taps([CGPoint(x: 0.5, y: 0.5), CGPoint(x: 0.25, y: 0.25)]))
         guard case .refused = read("tap", #"{"x":294,"y":640,"then":[{"x":900,"y":320}]}"#) else { preconditionFailure() }
+        precondition(read("press_and_hold", #"{"target":"Mail","x":294,"y":640}"#) == .hold(0.5, 0.5, Gesture.press) && read("press_and_hold", #"{"x":294,"y":640,"seconds":3}"#) == .hold(0.5, 0.5, 2))
         // To see what is further down, the finger moves up.
         guard case .gestures(let down) = read("scroll", #"{"direction":"down","amount":"page"}"#), case .drag(_, let from, _, let to, _) = down[0], from > to else { preconditionFailure() }
         // Everything a model can ask for is a gesture the phone takes.
@@ -57,7 +58,7 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(!PhoneMove.farewell("", heard: "Goodbye") && !PhoneMove.farewell("end the call", heard: "Open Maps"))
         // Only a whole sentence is done without a model.
         precondition(PhoneMove.instant("Open the Camera app, please.") == .open("camera") && PhoneMove.instant("Go home.") == .home)
-        for longer in ["Open Calculator and work out 47 times 36.", "Open the last photo in my library", "Go home and rest", "Open"] { precondition(PhoneMove.instant(longer) == nil, longer) }
+        for longer in ["Open Calculator and work out 47 times 36.", "Open the last photo in my library", "Go home and rest", "Home", "Open"] { precondition(PhoneMove.instant(longer) == nil, longer) }
         // An app named first can open before the sentence ends.
         precondition(PhoneMove.opening("Open Notes and") == "notes" && PhoneMove.opening("In the Maps app, how long") == "maps")
         for early in ["Open Notes", "Open the last photo in my library and", "In a minute remind me", "What's in Maps, and"] { precondition(PhoneMove.opening(early) == nil, early) }
@@ -65,7 +66,7 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(PhoneMove.farewell("挂断电话", heard: "掛斷電話吧。") && !PhoneMove.farewell("再见", heard: "给妈妈发一条消息说明天再见"))
         for (said, step) in [("打开微信", Gesture.open("微信")), ("嗯，帮我打开一下微信吧。", .open("微信")), ("打開支付寶", .open("支付寶")), ("嗯，請打開設定吧", .open("設定")), ("打开翻译应用", .open("翻译")), ("请打开 App Store", .open("app store")), ("打开QQ音乐", .open("qq音乐")),
                              ("能不能打开小红书？", .open("小红书")), ("打开饿了吗", .open("饿了吗")), ("打开相机应用", .open("相机")), ("切换到备忘录", .open("备忘录")), ("进入设置", .open("设置")), ("打开查找", .open("查找")),
-                             ("返回。", .back), ("回到桌面", .home), ("返回主屏幕吧", .home), ("打开多任务", .switcher), ("往下滑一下", .drag(0.5, 0.72, 0.5, 0.28, 0.16)), ("往上翻", .drag(0.5, 0.28, 0.5, 0.72, 0.16))] {
+                             ("返回。", .back), ("回到桌面", .home), ("返回主屏幕吧", .home), ("打开多任务", .switcher), ("往下滑一下", .pageDown), ("往上翻", .pageUp)] {
             precondition(PhoneMove.instant(said) == step && step.valid, "\(said) \(String(describing: PhoneMove.instant(said)))")
         }
         for longer in ["打开微信给妈妈发消息", "打开第一个视频", "打开蓝牙", "打开设置里的蓝牙", "打开", "微信", "返回首页看看", "不要打开微信", "进入房间", "打开这个链接", "已经打开微信了", "上一页", "打开她的主页", "把往下滑动关掉", "打开视频", "打开一下视频", "帮我打开一下录音", "打开视频通话", "打开录音", "打开翻译", "打开密码"] {

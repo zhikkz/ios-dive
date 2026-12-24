@@ -15,7 +15,9 @@ extension RouterSetup {
         var request = request("chat/completions", key: key, within: seconds)
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        // A dictionary has no order of its own, and a server only keeps what it has
+        // read if the next request starts with exactly the same text.
+        request.httpBody = try JSONSerialization.data(withJSONObject: body, options: .sortedKeys)
         return request
     }
     /// The chosen model, counting the way its owner said.

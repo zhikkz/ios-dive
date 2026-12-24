@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 import Foundation
 
 /// Turns the shared microphone into what a service takes, in pieces of 50 ms.
@@ -8,7 +9,7 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
     private var sum: Int32 = 0, taken: Int32 = 0
     private let every: Int32, whole: Int
     init(rate: Int) { every = Int32(48_000 / rate); whole = rate / 20 }
-    private var delivered: UInt = 0, dropped: UInt = 0, loud = 0.0
+    private var delivered: UInt = 0, dropped: UInt = 0, loud = 0.0, voice = 0.0, room = RoomNoise()
     private var output: ((Data) -> Void)?
 
     var send: ((Data) -> Void)? {
@@ -24,6 +25,8 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
     var droppedFrames: UInt { lock.withLock { dropped } }
     /// When something was last loud enough to be speech.
     var lastLoud: Double { lock.withLock { loud } }
+    /// The same without the steady noise of a car or a fan.
+    var lastVoice: Double { lock.withLock { voice } }
 
     func pushPCM(_ pcm: Data) {
         let ready: [Data] = lock.withLock {
@@ -45,7 +48,9 @@ final class LiveVoice: VoiceInput, @unchecked Sendable {
                     }
                 }
             }
-            if peak > 900 { loud = ProcessInfo.processInfo.systemUptime }
+            let now = ProcessInfo.processInfo.systemUptime
+            if peak > 900 { loud = now }
+            if room.rises(peak, at: now) { voice = now }
             delivered += UInt(pcm.count / 2)
             return pieces
         }

@@ -53,6 +53,8 @@ import Foundation
     private var view: UInt64 = 0
     private var shown: (image: CGImage, view: UInt64, size: (Double, Double))?
     private var excused = false
+    /// Something was just typed, so a keyboard most likely covers the lower half.
+    private var typed = false
     private var changedAt = 0.0, seenAt = 0.0, seen = [UInt8]()
     /// Tests with a slow camera wait longer.
     var slack = 1.0
@@ -300,7 +302,9 @@ import Foundation
             timings.append("words \(own)")
             #endif
             quietAt = microphone.lastLoud
-            timings.append(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early.map { SpeechCue.core($0.words) } == core ? ", already thinking" : ""))
+            timings.append(String(format: "heard %.2fs after the voice stopped%@", now - quietAt, early.map { SpeechCue.same($0.words, own) } == true ? ", already thinking" : ""))
+            // "Go back" can be the answer to a question, and then only the model knows what for.
+            let answering = line.waiting
             line.moved()
             halted?.sure.cancel(); halted = nil
             goOn()
@@ -310,18 +314,18 @@ import Foundation
                 self.quick = nil
                 quick.gate.pass()
                 settleGuesses()
-            } else if let early, SpeechCue.core(early.words) == core {
+            } else if let early, SpeechCue.same(early.words, own) {
                 self.early = nil
                 early.gate.pass()
                 settleGuesses()
             } else {
                 settleGuesses()
-                if !instantly(own, gate: Gate(open: true)) { begin(own, gate: Gate(open: true)) }
+                if !instantly(own, gate: Gate(open: true), answering: answering) { begin(own, gate: Gate(open: true)) }
             }
         } else if work == nil || early != nil {
             // Fewer words were waiting for a silence. They aren't all there is.
             if lull.core != core { lull.wait?.cancel(); lull = ("", nil) }
-            guard early.map({ SpeechCue.core($0.words) }) != core else { return }
+            guard early.map({ SpeechCue.same($0.words, own) }) != true else { return }
             // Still talking: what was started for half a sentence is dropped.
             if let early { early.gate.shut(); self.early = nil; work?.cancel(); work = nil }
             if ahead == nil, work == nil, setup.eager, let app = PhoneMove.opening(own) { open(ahead: app) }
@@ -345,7 +349,7 @@ import Foundation
         if let gesture = quick?.gesture, PhoneMove.instant(words) == gesture { quick?.core = SpeechCue.core(words); return }
         let gate = Gate(open: false)
         quick?.gate.shut(); quick = nil
-        if let gesture = PhoneMove.instant(words), instantly(words, gate: gate) { quick = (SpeechCue.core(words), gesture, gate); return }
+        if let gesture = PhoneMove.instant(words), instantly(words, gate: gate, answering: line.waiting) { quick = (SpeechCue.core(words), gesture, gate); return }
         early = (words, gate)
         begin(words, gate: gate, keep: true)
     }
@@ -371,7 +375,10 @@ import Foundation
             for _ in 0..<12 {
                 try? await Task.sleep(for: .milliseconds(100))
                 guard let self, !Task.isCancelled, active, work == nil, early == nil else { return }
-                guard now - microphone.lastLoud >= 0.3 else { continue }
+                guard now - microphone.lastVoice >= 0.3 else { continue }
+                // Asking the model early changes nothing yet. A command that is done
+                // at once needs a room that is really quiet, or the end of the sentence.
+                if now - microphone.lastLoud < 0.3, PhoneMove.instant(words) != nil { continue }
                 lulls += 1
                 counters["lull", default: 0] += 1
                 guess(words)
@@ -464,9 +471,10 @@ import Foundation
             return ok
         })
     }
-    /// "Open Maps" or 回到桌面 needs no model. Only a whole sentence counts.
-    private func instantly(_ words: String, gate: Gate) -> Bool {
-        guard setup.instant, let gesture = PhoneMove.instant(words) else { return false }
+    /// "Open Maps" or 回到桌面 needs no model. Only a whole sentence counts,
+    /// and not as the answer to a question.
+    private func instantly(_ words: String, gate: Gate, answering: Bool) -> Bool {
+        guard setup.instant, !answering, let gesture = PhoneMove.instant(words) else { return false }
         counters["instant", default: 0] += 1
         let started = now, ahead = ahead
         work?.cancel()
@@ -477,7 +485,9 @@ import Foundation
             unfinished = nil
             // An app that is being opened already holds up everything else.
             var ok = await ahead?.done.value == true
-            if !ok || ahead.map({ .open($0.app) }) != gesture { ok = await deliver([gesture]) }
+            let looked = seen, page = gesture == .pageDown && typed ? Gesture.higherDown : gesture
+            if !ok || ahead.map({ .open($0.app) }) != gesture { ok = await deliver([page]) }
+            if ok, page == .pageDown, await still(like: looked) { ok = await deliver([.higherDown]) }
             timings.append(String(format: "instant %@ %.2fs after the voice, took %.2fs", ok ? "done" : "failed", started - quietAt, now - started))
             if ok {
                 history.append(["role": "user", "content": "The owner says: " + words + "\n(iOS Dive already did that by itself.)"])
@@ -520,6 +530,8 @@ import Foundation
         var talked = false
         var actedAt: Double?, restarts = 0
         var circles = LoopWatch(), circle: Int?, touched: CGPoint?
+        /// The page never rests, such as one with a video.
+        var restless = false
         /// Whether anything was tried on the phone, an answer needs more room,
         /// one came back empty, and the owner knows that this takes longer.
         var acted = false, roomy = false, blank = false, told = false
@@ -533,7 +545,8 @@ import Foundation
             guard active, !Task.isCancelled else { return }
             // After one start-over the screen has to rest, or a long animation
             // would cost a request for every frame.
-            if turn > 0 || now - changedAt < 0.13 { await settle(since: changedAt - 0.001, least: 0, most: restarts > 0 ? 1.5 : 0.5, rest: restarts > 0 ? 0.22 : 0.12) }
+            // A page that never rests was already waited for after the last step.
+            if !restless, turn > 0 || now - changedAt < 0.13 { await settle(since: changedAt - 0.001, least: 0, most: restarts > 0 ? 1.5 : 0.5, rest: restarts > 0 ? 0.22 : 0.12) }
             guard let picture = await picture(after: actedAt, tap: touched, circle: circle) else { try? await Task.sleep(for: .milliseconds(100)); continue }
             let asked = now, looked = seen
             var marks = [LoopWatch.Mark]()
@@ -564,7 +577,7 @@ import Foundation
                 return true
             }
             do {
-                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, think: circle != nil && deep, roomy: roomy) {
+                for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, restless: restless, think: circle != nil && deep, roomy: roomy) {
                     if let words = piece.text { text += words }
                     if let why = piece.ended { ended = why }
                     for call in piece.calls {
@@ -669,7 +682,7 @@ import Foundation
                 onStep?(outcomes.allSatisfy(\.ok) ? .success : .failed)
                 // The model needs about a second, and a screen that is still moving
                 // starts it over. So ask early rather than wait for certainty.
-                await settle(since: moved, least: jumped ? 0.3 : 0.12, most: jumped ? 2.2 : 1.2)
+                restless = await !settle(since: moved, least: jumped ? 0.3 : 0.12, most: jumped ? 2.2 : restless ? 0.6 : 1.2)
             }
             if patience > 0 { await change(within: patience) }
             actedAt = moved > 0 ? moved : nil
@@ -691,6 +704,7 @@ import Foundation
             return .init(name: "tap", x: part("x", size.0), y: part("y", size.1), detail: more > 0 ? "\(more) more" : "")
         case "drag": return .init(name: "drag", x: part("from_x", size.0), y: part("from_y", size.1), detail: text("to_x", "to_y"))
         case "scroll": return .init(name: "scroll", detail: text("direction", "amount"))
+        case "press_and_hold": return .init(name: "press_and_hold", x: part("x", size.0), y: part("y", size.1))
         case "type_text": return .init(name: "type_text", detail: text("text"))
         case "open_app": return .init(name: "open_app", detail: text("name"))
         case "press": return .init(name: "press", detail: text("button"))
@@ -715,7 +729,7 @@ import Foundation
     }
 
     private func carryOut(_ step: Step, words: String, first: Bool, moved: inout Double, jumped: inout Bool, patience: inout Double, over: inout Bool) async -> Outcome {
-        let known = ["tap", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
+        let known = ["tap", "press_and_hold", "scroll", "type_text", "open_app", "press", "drag", "wait", "reply", "confirm", "hang_up", "ignore"].contains(step.name)
         counters[known ? step.name : "other", default: 0] += 1
         func outcome(_ ok: Bool, _ note: String = "") -> Outcome { Outcome(step: step, ok: ok, note: note) }
         switch PhoneMove.read(step.name, step.arguments.isEmpty ? "{}" : step.arguments, size: hands.pixels ? shown?.size ?? (1000, 1000) : (1000, 1000)) {
@@ -739,6 +753,10 @@ import Foundation
             if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
             moved = now
             return await deliver([.tap(x, y)]) ? outcome(true) : outcome(false, "The tap didn't arrive.")
+        case .hold(let x, let y, let seconds):
+            if let why = outdated(x, y, first: first) { counters["moved", default: 0] += 1; return outcome(false, why) }
+            moved = now
+            return await deliver([.hold(x, y, seconds)]) ? outcome(true) : outcome(false, "It didn't arrive.")
         case .taps(let points):
             for (index, point) in points.enumerated() {
                 await held()
@@ -783,6 +801,11 @@ import Foundation
             each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return false }
             guard (try? await perform(gesture)) == true else { counters["undelivered", default: 0] += 1; return false }
+            switch gesture {
+            case .text(let words), .paste(let words): typed = !words.hasSuffix("\n")
+            case .drag, .erase: break
+            default: typed = false
+            }
         }
         return true
     }
@@ -824,16 +847,25 @@ import Foundation
         // iOS draws a pulsing dot while the screen is shared, so a new frame alone says nothing.
         if ScreenPatch.differs(before, next) { changedAt = at; seen = next }
     }
-    private func settle(since: Double, least: Double, most: Double, rest: Double = 0.12) async {
+    /// False if the screen still moved when the time was up.
+    @discardableResult private func settle(since: Double, least: Double, most: Double, rest: Double = 0.12) async -> Bool {
         while active, !Task.isCancelled {
             let spent = now - since
-            if spent >= most * slack { return }
+            if spent >= most * slack { return now - changedAt >= rest }
             // A frame from before the step says nothing about after it.
             let still = now - changedAt >= rest && seenAt > since
             // Nothing moved at all: it may only be slow to start.
-            if spent >= least, still, changedAt >= since || spent >= least + 0.25 { return }
+            if spent >= least, still, changedAt >= since || spent >= least + 0.25 { return true }
             try? await Task.sleep(for: .milliseconds(12))
         }
+        return true
+    }
+    /// A finger that lands on an open keyboard scrolls nothing. Only a picture from
+    /// after the finger lifted can tell. Without one, it counts as moved.
+    private func still(like before: [UInt8]) async -> Bool {
+        let lifted = now
+        while active, !Task.isCancelled, seenAt < lifted + 0.1, now < lifted + 0.4 { try? await Task.sleep(for: .milliseconds(15)) }
+        return active && !Task.isCancelled && seenAt >= lifted + 0.1 && ScreenSigns.share(before, seen) < 0.03
     }
     /// Waits for a loading page to show something new.
     private func change(within seconds: Double) async {
@@ -875,8 +907,9 @@ import Foundation
     private struct Moved: Error {}
 
     /// With `watch`, a screen that moves on ends this with `Moved`, so a new
-    /// picture can go out at once instead of an answer to an old one.
-    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false, roomy: Bool = false) throws -> AsyncThrowingStream<RouterReply.Piece, Error> {
+    /// picture can go out at once instead of an answer to an old one. On a
+    /// `restless` page that takes a new page, not the next frame of a video.
+    private func ask(_ messages: [[String: Any]], watch: Bool, restless: Bool = false, think: Bool = false, roomy: Bool = false) throws -> AsyncThrowingStream<RouterReply.Piece, Error> {
         var request = try setup.ask(setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think, roomy: roomy), key: key, within: patience)
         request.networkServiceType = .responsiveData
         let looked = seen, started = now, sent = request
@@ -906,7 +939,7 @@ import Foundation
             }
             let guardian = Task { @MainActor [weak self] in
                 while watch, !chosen, !Task.isCancelled, let self {
-                    if changedAt > started - 0.05, now - changedAt >= 0.09, ScreenPatch.differs(looked, seen) { feed.finish(throwing: Moved()); return }
+                    if changedAt > started - 0.05, now - changedAt >= 0.09, restless ? ScreenSigns.share(looked, seen) > 0.5 : ScreenPatch.differs(looked, seen) { feed.finish(throwing: Moved()); return }
                     try? await Task.sleep(for: .milliseconds(25))
                 }
             }

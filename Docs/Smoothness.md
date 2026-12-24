@@ -20,11 +20,18 @@ MiniSkydive runs on Mac, Linux and Android and is written in Python. Nothing was
 | 快速执行，慢速反思 / Fast steps, slow reflection | 只在打转后的那一次提高一级推理强度，模型拒绝就恢复。OpenRouter 上原本关闭思考的模型会临时打开；自己的模型只有在“高级”里把思考设为“极少”或“低”时才会提高 / One level more effort for one answer. A model of one's own only if Thinking is Minimal or Low | `RouterSetup.body` |
 | 标出轻点位置 / Showing where a tap landed | 画面没变化时画红色十字，平时不画，以免挡住内容 / Only after a tap that changed nothing | `ScreenPatch.photo` |
 | 8 毫秒触点 / 8 ms samples | 竖向滑动用最小加加速度曲线，末尾仍停 50 毫秒，160 毫秒的滑动总时长不变（274 毫秒）。按截止时间发送，过期的触点跳过 / Minimum jerk, the same 50 ms rest and total time, late points skipped | `roamrun` `lib.rs` |
+| 滚动起点 / Where a scroll starts | Mobile Dive 1.0 (31) 的做法：从指针附近起手，键盘打开时在键盘上方，较快的长滑动加到能翻过全屏视频的距离。这里只认专门移过去的指针或刚输入过文字，不受之前点过的按钮影响；“往下滑”没有让画面变化时，从键盘上方再来一次 / From Mobile Dive 1.0 (31): near the pointer, above a keyboard, and far enough to turn a full-screen video. Here a button tapped earlier doesn't count as the pointer, and 往下滑 that moved nothing is done once more from above the keyboard | `Gesture.stroke`, `PilotCursor`, `RouterCall.still` |
+| 长按 / Press and hold | 0.9 秒起。自己的模型和 OpenRouter 最长 2 秒，因为手指按下后连“停”也打断不了 / 0.9 s or more, at most 2 s with your own model or OpenRouter, because not even 停 can lift a finger that is down | `Gesture.hold`, `PhoneMove` |
+| 一直在动的页面 / Pages that never rest | 上一步等满了仍在动，下一步就不再重复等待，等待上限从 1.2 秒降到 0.6 秒；只有超过一半的画面变了才重新请求 / Waited for once, then 0.6 s at most, and a new request only if more than half of the screen changed | `RouterCall.settle`, `.ask` |
+| 每次请求开头完全相同 / Requests that begin the same | JSON 的键按固定顺序写，服务器就能沿用读过的说明书和工具，不必每一步重读 / Keys in a fixed order, so a server can keep what it has read | `RouterSetup.ask` |
+| 嘈杂的地方 / Noisy places | 以最近 4 秒里最安静的一刻为环境声，高出 2.5 倍才算有人说话。只用来提前请求模型，不用来断句，也不会触发直接执行的指令 / The quietest moment of the last 4 s is the room. This only lets a request start early. It never ends a sentence or runs a command | `RoomNoise`, `RouterCall.listenForLull` |
+| “三点”和“3点” / Numbers | 识别结果先写“三点”、最后改成“3点”时，提前请求的回答照样可用 / An answer that was asked for early still counts if only the way a number is written changed | `SpeechCue.same` |
 
 ## 没有采用的 / Left out
 
 - **屏幕元素树 / Accessibility tree.** iOS 不允许普通 App 读取其他 App 的界面元素，只能看截图。
 - **先执行再确认 / Acting before the sentence is final.** 除了打开 App 和完整的简单指令，说完之前不会碰手机。手机上误触的代价比省下的几百毫秒大。
+- **不看新画面就连做几步 / Several steps without a new picture.** 只在模型自己一次给出几步时才这样做，每次点之前仍检查那个位置有没有变。
 
 ## 验证 / Checked
 

@@ -28,6 +28,34 @@ enum SpeechCue {
         while words.count > 1, let last = words.last, "吧啊呀呢哦噢呗哈啦嘛".contains(last) { words.removeLast() }
         return words
     }
+    /// The same request, also if a recognizer first writes 三点 and then 3点. Where
+    /// a number could be read in two ways, it is another one.
+    static func same(_ one: String, _ two: String) -> Bool {
+        let first = core(one), second = core(two)
+        if first == second { return true }
+        guard let first = counted(one, first), let second = counted(two, second) else { return false }
+        return first == second
+    }
+    /// With 二十五 as 25. Nil if it has 2.5 or 3:30, which `core` makes 25 and 330.
+    private static func counted(_ text: String, _ core: String) -> String? {
+        let signs = Array(text), words = Array(core)
+        func digit(_ sign: Character) -> Bool { sign.isASCII && sign.isNumber }
+        for place in signs.indices.dropFirst().dropLast() where !signs[place].isNumber && !signs[place].isLetter && digit(signs[place - 1]) && digit(signs[place + 1]) { return nil }
+        var made = "", index = 0
+        while index < words.count {
+            let start = index
+            while index < words.count, digits[words[index]] != nil || powers[words[index]] != nil { index += 1 }
+            guard index > start else { made.append(words[index]); index += 1; continue }
+            let run = Array(words[start..<index]), powered = run.contains { powers[$0] != nil }
+            // 3万, 二三十 and 两三 stay as they are.
+            let plain = (start == 0 || !digit(words[start - 1])) && (index == words.count || !digit(words[index]))
+            if !plain { made += String(run) }
+            else if !powered { made += run.count == 1 || run.count > 3 ? run.map { String(digits[$0]!) }.joined() : String(run) }
+            else if run[0] == "十" || digits[run[0]] != nil, !zip(run, run.dropFirst()).contains(where: { digits[$0] ?? 0 > 0 && digits[$1] != nil }) { made += value(run) }
+            else { made += String(run) }
+        }
+        return made
+    }
 
     // MARK: Meaning
 
@@ -421,8 +449,8 @@ enum ChineseCue {
         let text = request(words, whole: true), plain = SpeechCue.plain(text)
         if home.contains(plain) { return .home }
         if back.contains(plain) { return .back }
-        if down.contains(plain) { return .drag(0.5, 0.72, 0.5, 0.28, 0.16) }
-        if up.contains(plain) { return .drag(0.5, 0.28, 0.5, 0.72, 0.16) }
+        if down.contains(plain) { return .pageDown }
+        if up.contains(plain) { return .pageUp }
         if switcher.contains(plain) { return .switcher }
         guard let verb = opens.first(where: text.hasPrefix) else { return nil }
         guard let name = app(String(text.dropFirst(verb.count))) else { return nil }
