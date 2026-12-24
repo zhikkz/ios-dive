@@ -5,10 +5,12 @@ import SwiftUI
 /// stays the way we tested it.
 struct AdvancedPage: View {
     @Binding var setup: RouterSetup
+    @State private var language: LocalizedStringKey?
 
     var body: some View {
         ChoicePage(title: "Advanced") {
-            OwnModel(setup: $setup)
+            // With an own address, the test is next to it.
+            if setup.server == nil { OwnModel(setup: $setup) }
             FlightSection(title: "Settings", inset: 18) {
                 Option(title: "Thinking", choice: $setup.tuning.thinking, choices: [(.off, "Off")] + [
                     (.minimal, "Minimal"), (.low, "Low"), (.medium, "Medium"), (.high, "High")])
@@ -16,7 +18,7 @@ struct AdvancedPage: View {
                 Option(title: "Tap positions", choice: $setup.tuning.pixels, choices: [(true, "Pixels"), (false, "Thousandths")])
                 Option(title: "Temperature", choice: $setup.tuning.temperature, choices: [0, 0.3, 0.7, 1].map { ($0, $0.formatted()) })
             }
-            FlightSection(title: "Listening", footer: "Choose one if short words are often misheard. Automatic also understands two languages at once.", inset: 18) {
+            FlightSection(title: "Listening", footer: listening, inset: 18) {
                 Option(title: "Spoken language", choice: $setup.language, choices: [("zh", "Chinese"), ("en", "English")])
             }
             FlightSection(title: "Timing") {
@@ -37,6 +39,18 @@ struct AdvancedPage: View {
             }
         }
         .scrollDismissesKeyboard(.interactively)
+        .onChange(of: setup.language) { _, next in
+            guard setup.server != nil else { return }
+            language = "iOS is getting this language…"
+            Task {
+                do { try await PhoneSpeech.ready(next); language = nil } catch { language = "iOS couldn’t get this language. Check your connection and pick it again." }
+            }
+        }
+    }
+    /// This iPhone needs a download for a language, OpenRouter doesn't.
+    private var listening: LocalizedStringKey {
+        setup.server == nil ? "Choose one if short words are often misheard. Automatic also understands two languages at once."
+            : language ?? "Automatic is the language of your iPhone."
     }
     private var trouble: LocalizedStringKey? {
         let json = setup.tuning.json?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -120,14 +134,15 @@ private struct OwnModel: View {
         writing = false
         state = .testing
         work = Task {
-            let outcome = await RouterProbe.run(setup)
+            let result = await RouterProbe.run(setup)
             guard !Task.isCancelled else { return }
-            switch outcome {
+            switch result.outcome {
             case .hit(let seconds): state = .said("\(L("Hit the target in %@.", ModelPrice.seconds(seconds)))", good: true)
-            case .turned(let pixels):
+            case .turned(let pixels, _):
                 setup.tuning.pixels = pixels
                 state = .said("\(L("Hit the target counting in %@, so taps now do too.", L(pixels ? "pixels" : "thousandths")))", good: true)
             case .missed: state = .said("Missed the target. It may not suit this.", good: false)
+            case .idle: state = .said("It answered without taking the step. The model or its server may not support tools.", good: false)
             case .failed(let why): state = .said("\(why)", good: false)
             }
         }

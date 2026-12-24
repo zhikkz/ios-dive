@@ -36,6 +36,37 @@ enum RouterVault {
     static var saved: Bool { read() != nil }
 }
 
+/// The key for the owner's own server, if it wants one. It is kept under that
+/// server's address, so no other server ever gets it.
+enum OwnVault {
+    private static var all: [String: Any] {
+        [kSecClass as String: kSecClassGenericPassword,
+         kSecAttrService as String: (Bundle.main.bundleIdentifier ?? "iOSDive") + ".own-server"]
+    }
+    static func read(_ server: OwnServer) -> String? {
+        var q = all
+        q[kSecAttrAccount as String] = server.origin
+        q[kSecReturnData as String] = true
+        var item: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &item) == errSecSuccess, let data = item as? Data else { return nil }
+        return String(data: data, encoding: .utf8)
+    }
+    /// Only the server in use has a key here.
+    static func write(_ key: String?, for server: OwnServer) throws {
+        try clear()
+        guard let key, !key.isEmpty else { return }
+        let fields: [String: Any] = [kSecAttrAccount as String: server.origin, kSecValueData as String: Data(key.utf8),
+                                     kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly]
+        guard SecItemAdd(all.merging(fields) { _, new in new } as CFDictionary, nil) == errSecSuccess else { throw GlideError.account(L("Unlock your phone to save the key.")) }
+    }
+    static func clear() throws {
+        let status = SecItemDelete(all as CFDictionary)
+        guard status == errSecSuccess || status == errSecItemNotFound else {
+            throw GlideError.account(L("Couldn’t remove the saved key. Unlock your iPhone and try again."))
+        }
+    }
+}
+
 /// Sign in with OpenRouter. The owner approves it on OpenRouter's page and can
 /// set a spending limit there. The app gets a key, never a password.
 enum RouterLogin {

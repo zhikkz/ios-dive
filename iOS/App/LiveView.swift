@@ -27,6 +27,7 @@ struct LiveView: View {
         case settings = "Settings"
         case help = "How it works"
         case router = "OpenRouter"
+        case own = "Your own model"
         var id: String { rawValue }
     }
 
@@ -84,7 +85,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, router: { sheet = .router })
+                        }, test: { showTest = true }, own: { sheet = .own }, router: { sheet = .router })
                 } else {
                     if settled { MakerLinks().padding(.top, 12) }
                     ScrollView {
@@ -137,12 +138,13 @@ struct LiveView: View {
                 case .settings:
                     SettingsPage(
                         paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use,
+                        brain: model.brain, use: model.use, connect: model.connect,
                         go: { step in
                             afterSheet = step
                             sheet = nil
                         }, signOut: model.signOut, close: { sheet = nil })
                 case .help: HelpPage { sheet = nil }
+                case .own: OwnPage(save: model.connect) { sheet = nil }
                 case .router:
                     RouterPage(connect: {
                         afterSheet = .router
@@ -278,7 +280,7 @@ struct LiveView: View {
             if !setup.paired { return setup.title.isEmpty ? L("Your iPhone, by voice") : setup.title }
             if model.checked { return L("Controls verified") }
             if shouldCheck { return L("Check iPhone controls") }
-            if !model.signedIn { return L("Connect your account") }
+            if !model.signedIn { return model.brain == .own ? L("Add your own model") : L("Connect your account") }
             if micDenied { return L("Microphone is off") }
             return L("Ready when you are")
         case .waking, .connecting: return L(model.checking ? "Checking controls" : "Warming up")
@@ -297,10 +299,10 @@ struct LiveView: View {
         case .idle:
             if !setup.paired {
                 return setup.info.isEmpty
-                    ? L("Join trusted Wi-Fi. Pair this iPhone to let Skydive tap, swipe and type.") : setup.info
+                    ? L("Join trusted Wi-Fi. Pair this iPhone to let iOS Dive tap, swipe and type.") : setup.info
             }
             if shouldCheck { return L("Check that iOS can open apps and handle taps before you sign in.") }
-            if !model.signedIn { return L("This iPhone is ready. Connect your account to use Skydive.") }
+            if !model.signedIn { return model.brain == .own ? L("This iPhone is ready. Enter the address of your model.") : L("This iPhone is ready. Connect your account to start talking.") }
             if micDenied { return L("Allow microphone access for iOS Dive in Settings.") }
             if model.checked { return LocalRoute.borrowed ? L("Your iPhone is ready.") : L("Your iPhone is ready. The local VPN is off.") }
             return L("Say what you need when the Home Screen appears.")
@@ -425,7 +427,8 @@ struct LiveView: View {
         } else if shouldCheck {
             primary("Check connection", icon: "checkmark.circle", id: "verify", perform: model.checkConnection)
         } else if !model.signedIn {
-            primary("\(L("Connect %@", model.brain.account))", icon: "arrow.up.right", id: "connect") { model.signIn() }
+            if model.brain == .own { primary("Add your own model", icon: "network", id: "connect") { sheet = .own } }
+            else { primary("\(L("Connect %@", model.brain.account))", icon: "arrow.up.right", id: "connect") { model.signIn() } }
         } else if micDenied {
             primary("Open Settings", icon: "gearshape", id: "microphone", perform: AppSettings.open)
         } else {
@@ -460,12 +463,20 @@ struct LiveView: View {
             } else if idle && shouldCheck {
                 Text("This check uses a local VPN, which may disconnect yours.")
             } else if idle && !model.signedIn {
-                Text("Independent app. Sign-in may say Codex.")
+                Text(model.brain == .own ? "Your address and key stay on this iPhone." : "Independent app. Sign-in may say Codex.")
             } else if idle && !micDenied {
-                Text(model.brain.routed ? L("%@ gets your screen and ElevenLabs your voice during a call.", RouterSetup.saved.hands.maker)
-                    : L("OpenAI sees your screen and hears you during a call."))
+                Text(shared)
             }
         }.font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2).frame(maxWidth: 325)
+    }
+
+    /// Who gets what during a call.
+    private var shared: String {
+        switch model.brain {
+        case .own: L("%@ gets your screen during a call. Your voice stays on this iPhone.", RouterSetup.own?.server?.host ?? L("Your own model"))
+        case .mix: L("%@ gets your screen and ElevenLabs your voice during a call.", RouterSetup.saved.hands.maker)
+        case .skydive: L("OpenAI sees your screen and hears you during a call.")
+        }
     }
 
     /// The Action button or Siri. Unfinished setup just stays on screen.
@@ -488,7 +499,12 @@ struct LiveView: View {
             idle, !showTest, page == nil
         else { return }
         switch action {
-        case .signIn: if model.brain.routed { sheet = .router } else { model.signIn() }
+        case .signIn:
+            switch model.brain {
+            case .own: sheet = .own
+            case .mix: sheet = .router
+            case .skydive: model.signIn()
+            }
         case .router: model.signIn(.mix)
         case .pair: setup.pair()
         case .guide:

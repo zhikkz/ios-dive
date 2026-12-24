@@ -29,6 +29,8 @@ struct SelfCheckView: View {
             NavigationStack {
                 FlightView(model: model).navigationTitle("Test one tap").navigationBarTitleDisplayMode(.inline)
             }.task { try? await Task.sleep(for: .milliseconds(500)); model.test() }
+        } else if kind == 3 || kind == 4 {
+            Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect) {} }
         } else {
             Color.white.sheet(isPresented: .constant(true)) { FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound)) }
         }
@@ -38,22 +40,29 @@ struct SelfCheckView: View {
 enum SelfCheck {
     static var requested: Int? {
         let args = ProcessInfo.processInfo.arguments
-        return args.contains("--test-open-tap") ? 1 : args.contains("--test-open-report") ? 2 : nil
+        return args.contains("--test-open-tap") ? 1 : args.contains("--test-open-report") ? 2
+            : args.contains("--test-open-own") ? 3 : args.contains("--test-open-ai") ? 4 : nil
     }
 }
 
 /// No key and no network here.
 enum RouterVault { static func read() -> String? { nil } }
+enum OwnVault { static func read(_ server: OwnServer) -> String? { nil } }
+enum PhoneSpeech { @discardableResult static func ready(_ language: String?) async throws -> Bool { true } }
 enum RouterProbe {
-    enum Outcome { case hit(seconds: Double), turned(pixels: Bool), missed, failed(String) }
-    static func run(_ setup: RouterSetup) async -> Outcome { .hit(seconds: 1.2) }
+    enum Outcome { case hit(seconds: Double), turned(pixels: Bool, seconds: Double), missed, idle, failed(String) }
+    static func run(_ setup: RouterSetup, key: String? = nil) async -> (outcome: Outcome, setup: RouterSetup) {
+        (setup.hands.id == "blind" ? .idle : .hit(seconds: 1.2), setup)
+    }
 }
 
 @MainActor final class FlightLive: ObservableObject {
     let account = OfflineAccount()
     @Published var phase: SoloPhase = .idle
-    @Published var brain = Brain.skydive
-    func use(_ next: Brain) { brain = next }
+    @Published var brain = Brain.own
+    /// The signed-in states have a model of their own.
+    func use(_ next: Brain) { brain = next; signedIn = next == .own ? RouterSetup.own != nil : ProcessInfo.processInfo.arguments.contains("--test-signed-in") }
+    func connect(_ setup: RouterSetup, key: String?) -> String? { RouterSetup.own = setup; brain = .own; signedIn = true; return nil }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false
@@ -81,6 +90,8 @@ enum RouterProbe {
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
+        let sample = try? OwnServer.read("192.168.1.20:11434")
+        RouterSetup.own = args.contains("--test-signed-in") ? sample.map { RouterSetup(hands: .own("qwen3-vl:32b", at: $0), server: $0) } : nil
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
         let completed = ["ready", "warming", "sharing", "listening", "question", "asking", "reply", "interrupted"].contains(state)
@@ -166,13 +177,14 @@ enum RouterProbe {
     }
     func stop() { phase = .idle;checking=false;supportStep = .idle }
     func signIn(_ next: Brain? = nil) {
-        precondition(!signedIn && !signingIn && phase == .idle)
+        precondition(!signingIn && phase == .idle)
         if let next { use(next) }
+        precondition(!signedIn && brain != .own)
         signingIn = true
         account.browserURL = URL(string: "about:blank")
     }
     func cancelSignIn() { signingIn = false; account.browserURL = nil }
-    func signOut() { signedIn = false }
+    func signOut() { signedIn = false; if brain == .own { RouterSetup.own = nil } }
     func dismissError() { fault = nil }
     func clear() { lastAnswer = nil; checked = false; dismissError() }
 }

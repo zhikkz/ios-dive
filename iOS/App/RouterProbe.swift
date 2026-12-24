@@ -8,47 +8,76 @@ enum RouterProbe {
     enum Outcome: Equatable {
         case hit(seconds: Double)
         /// Right, once its numbers are read the other way.
-        case turned(pixels: Bool)
+        case turned(pixels: Bool, seconds: Double)
         case missed
+        /// It only said something.
+        case idle
         case failed(String)
     }
     private static let target = (column: 2, row: 1), columns = 3, rows = 4
 
-    static func run(_ setup: RouterSetup) async -> Outcome {
-        guard let key = RouterVault.read() else { return .failed(L("Connect OpenRouter first.")) }
-        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return .missed }
+    /// Also returns the setup with what the test found out about the server.
+    static func run(_ setup: RouterSetup, key given: String? = nil) async -> (outcome: Outcome, setup: RouterSetup) {
+        guard let server = setup.server else {
+            guard let key = RouterVault.read() else { return (.failed(L("Connect OpenRouter first.")), setup) }
+            // So the time is the model's and not the first connection's.
+            _ = await RouterCatalog.credit()
+            return done(await ask(setup, key: key).0, setup)
+        }
+        // Servers disagree on a few settings, and say so one at a time.
+        var setup = setup, last = (Outcome.missed, OwnServer?.none)
+        for _ in 0...OwnServer.Setting.allCases.count {
+            last = await ask(setup, key: given ?? OwnVault.read(server))
+            guard let next = last.1 else { break }
+            setup.server = next
+        }
+        return done(last.0, setup)
+    }
+    private static func done(_ outcome: Outcome, _ setup: RouterSetup) -> (Outcome, RouterSetup) {
+        var setup = setup
+        if case .turned(let pixels, _) = outcome { setup.tuning.pixels = pixels }
+        return (outcome, setup)
+    }
+    /// With a server that would answer once a setting is left out, also that server.
+    private static func ask(_ setup: RouterSetup, key: String?) async -> (Outcome, OwnServer?) {
+        guard let image = keypad().cgImage, let photo = ScreenPatch.photo(image, tall: setup.tuning.side ?? 1024) else { return (.missed, nil) }
         let hands = setup.fitted, size = (Double(photo.width), Double(photo.height))
-        var body = setup.body([["role": "user", "content": [
+        // Streamed like in a call, because some servers can't do that with tools.
+        let body = setup.body([["role": "user", "content": [
             ["type": "text", "text": "Tap the 6." + (hands.pixels ? " The screen now, \(photo.width) by \(photo.height) pixels:" : " The screen now:")],
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
         ] as [[String: Any]]]], hands: hands, folds: false)
-        body["stream"] = false
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, timeoutInterval: 30)
-        request.httpMethod = "POST"
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.httpBody = try? JSONSerialization.data(withJSONObject: body)
-        let http = URLSession(configuration: .ephemeral)
-        // So the time is the model's and not the first connection's.
-        _ = await RouterCatalog.credit()
-        let start = ContinuousClock.now
-        guard let (data, response) = try? await http.data(for: request) else { return .failed(L("No answer in time.")) }
-        let spent = (ContinuousClock.now - start) / .seconds(1)
-        let answer = try? JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200, answer?["error"] == nil else {
-            // OpenRouter names the setting that didn't fit.
-            if let words = (answer?["error"] as? [String: Any])?["message"] as? String, !words.isEmpty { return .failed(L("OpenRouter says: %@", words.prefix(200))) }
-            return .failed(RouterCall.Refusal(status: status == 200 ? 500 : status).fault.message)
+        // A computer at home may have to load the model first.
+        guard let request = try? setup.ask(body, key: key, within: setup.server == nil ? 30 : 180) else { return (.missed, nil) }
+        let start = ContinuousClock.now, data: Data, response: URLResponse
+        do { (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()) } catch {
+            guard let server = setup.server, (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil) }
+            let fault = FlightFault.silent(server, error)
+            return (.failed(([fault.message] + fault.steps.prefix(server.near ? 3 : 1)).joined(separator: " ")), nil)
         }
-        let message = (answer?["choices"] as? [[String: Any]])?.first?["message"] as? [String: Any]
-        guard let call = (message?["tool_calls"] as? [[String: Any]])?.first?["function"] as? [String: Any],
-              let name = call["name"] as? String, let arguments = call["arguments"] as? String else { return .missed }
+        let spent = (ContinuousClock.now - start) / .seconds(1)
+        func turned(_ status: Int, _ words: String) -> (Outcome, OwnServer?) {
+            if let server = setup.server { return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words)) }
+            // OpenRouter names the setting that didn't fit.
+            return (.failed(words.isEmpty ? RouterCall.Refusal(status: status).fault.message : L("OpenRouter says: %@", words)), nil)
+        }
+        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
+        guard status == 200 else { return turned(status, OwnServer.reason(data)) }
+        var reader = RouterReply(), name = "", arguments = ""
+        do {
+            for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {
+                for call in try reader.read(String(line))?.calls ?? [] where call.index == 0 {
+                    if name.isEmpty { name = call.name ?? "" }
+                    arguments += call.arguments ?? ""
+                }
+            }
+        } catch let broken as RouterReply.Broken { return turned(broken.status, broken.words) } catch {}
+        guard !name.isEmpty else { return (.idle, nil) }
         func right(_ pixels: Bool) -> Bool {
             guard case .tap(let x, let y) = PhoneMove.read(name, arguments, size: pixels ? size : (1000, 1000)) else { return false }
             return spot(target.column, target.row).contains(CGPoint(x: x, y: y))
         }
-        return right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels) : .missed
+        return (right(hands.pixels) ? .hit(seconds: spent) : right(!hands.pixels) ? .turned(pixels: !hands.pixels, seconds: spent) : .missed, nil)
     }
 
     /// Where a key is, as fractions of the screen. The six is off center, so

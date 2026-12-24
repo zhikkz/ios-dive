@@ -79,17 +79,34 @@ import AVFAudio
     private var app:UIApplication {UIApplication.shared}
     /// Who runs the phone. Changed between calls only.
     @Published private(set) var brain=Brain.chosen
-    private var connected:Bool {brain.routed ? RouterVault.saved : account.signedIn}
+    private var connected:Bool {
+        switch brain {
+        case .own:RouterSetup.own != nil
+        case .mix:RouterVault.saved
+        case .skydive:account.signedIn
+        }
+    }
+    /// Someone who connected an account before there was a recommendation keeps it.
+    private func settle(){
+        guard Brain.open,RouterSetup.own==nil else {return}
+        if account.signedIn {Brain.chosen = .skydive} else if RouterVault.saved {Brain.chosen = .mix}
+        brain=Brain.chosen
+    }
     func use(_ next:Brain){
         guard phase == .idle,!signingIn,next != brain else {return}
         Brain.chosen=next;brain=next;signedIn=connected;lastAnswer=nil;dismissError()
     }
-    private func dial()->any PhoneCall {
-        brain.routed ? RouterCall(setup:.saved) : PhoneSession()
+    /// Nil only without an address, and then nothing may go anywhere else.
+    private func dial()->(any PhoneCall)? {
+        switch brain {
+        case .own:RouterSetup.own.map {RouterCall(setup:$0)}
+        case .mix:RouterCall(setup:.saved)
+        case .skydive:PhoneSession()
+        }
     }
     private var knownPhase="idle"
     init(){
-        signedIn=connected
+        settle();signedIn=connected
         desk.onChoice={ [weak self] id,yes in self?.choose(id,yes) }
         desk.onReply={ [weak self] words in self?.reply(words) }
         voice.onSpoken={ [weak self] note in
@@ -106,7 +123,7 @@ import AVFAudio
         // The owner may be here to answer. The call goes on until they stop it.
         if phase == .live {voice.prepare()}
         guard phase == .idle,!signingIn else {return}
-        account.restoreIfNeeded();signedIn=connected
+        account.restoreIfNeeded();settle();signedIn=connected
         if !elsewhere,let fault,fault.awaitsReturn,!(fault == .panelOpen && tries>2) {again(fault)}
     }
     /// The phone locked. iOS closes its controls and the screen with it.
@@ -158,11 +175,12 @@ import AVFAudio
         guard phase == .idle,!signingIn else {return}
         let before=brain
         if let next {use(next)}
-        guard !signedIn else {return}
+        // An address is typed, not signed in to.
+        guard !signedIn,brain != .own else {return}
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
-            do { if brain.routed {try await account.routerLogin()} else {try await account.browserLogin()} }
+            do { if brain == .mix {try await account.routerLogin()} else {try await account.browserLogin()} }
             catch is CancellationError {Brain.chosen=before;brain=before}
             catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
         }
@@ -179,10 +197,28 @@ import AVFAudio
         use(.mix);signedIn=connected;dismissError()
         return nil
     }
+    /// Saves the owner's own model and switches to it. Says what was wrong otherwise.
+    /// Without a key, the one kept for this address stays.
+    func connect(_ setup:RouterSetup,key:String?)->String? {
+        guard phase == .idle,!signingIn else {return L("Finish the call first.")}
+        guard let server=setup.server else {return nil}
+        do {if let key {try OwnVault.write(key,for:server)} else if OwnVault.read(server)==nil {try OwnVault.clear()}}
+        catch {return (error as? GlideError)?.message ?? L("Unlock your phone to save the key.")}
+        RouterSetup.own=setup
+        use(.own);signedIn=connected;dismissError()
+        return nil
+    }
     func signOut(){
         guard !signingIn,phase == .idle else {return}
-        do {if brain.routed {try RouterVault.clear()} else {try account.logout()};signedIn=false;lastAnswer=nil;dismissError()}
-        catch {explain(.account("Unlock your phone and try again."))}
+        do {
+            switch brain {
+            case .own:try OwnVault.clear();RouterSetup.own=nil
+            case .mix:try RouterVault.clear()
+            case .skydive:try account.logout()
+            }
+            signedIn=false;lastAnswer=nil;dismissError()
+        }
+        catch {explain(.account("Unlock your phone and try again.",at:brain.account))}
     }
 
     private func explain(_ problem:FlightFault?,path:FlightPath?=nil) {
@@ -523,9 +559,9 @@ import AVFAudio
     private func readable(_ e:Error)->FlightFault {
         if let fault=e as? FlightFault {return fault}
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
-        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.routed ? "OpenRouter" : "Skydive")}
+        if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.service)}
         let code=e as NSError
-        return .service(L("Couldn’t reach %@.",brain.routed ? "OpenRouter" : "OpenAI"),by:brain.routed ? "OpenRouter" : "Skydive").traced("\(code.domain) \(code.code)")
+        return .service(L("Couldn’t reach %@.",brain == .skydive ? "OpenAI" : brain.account),by:brain.service).traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()
@@ -542,7 +578,8 @@ import AVFAudio
         throw FlightFault.panelOpen
     }
     private func present(_ id:UUID){
-        let service=dial(), sound=microphone
+        guard let service=dial() else {stop();return}
+        let sound=microphone
         sound.use(service.voice)
         let screen=PhoneCapture(pose:driver?.pose.flatMap{$0.folds ? $0:nil}){data in sound.push(data)}
         session=service;capture=screen;phase = .sharing;status=""
@@ -594,7 +631,7 @@ import AVFAudio
             switch event {
             case .failed:break
             case .success:self.notices.recovered()
-            case .review:self.notices.issue(L("Skydive skipped a step it isn’t allowed to take. Tell it what to do instead."))
+            case .review:self.notices.issue(L("%@ skipped a step it isn’t allowed to take. Tell it what to do instead.",self.brain.name))
             }
         }
         service.onFrame={ [weak self] in if self?.ticket==id {self?.frames+=1} }
@@ -633,7 +670,7 @@ import AVFAudio
         guard ticket==id,session===service else {return}
         // A long call may drop now and then. Only drops in a row count.
         if now-lineUp>60 {rejoins=0}
-        guard phase == .live,rejoins<3,service.mayRejoin,let capture,capture.latestFrame != nil,now-capture.lastAudioAt<3 else {
+        guard phase == .live,rejoins<3,service.mayRejoin,let capture,capture.latestFrame != nil,now-capture.lastAudioAt<3,let next=dial() else {
             finish(reason,code:code);return
         }
         rejoins+=1
@@ -641,7 +678,7 @@ import AVFAudio
         lineUp = .infinity
         link?.mark("rejoin",note:code)
         ask=nil;desk.withdraw()
-        let next=dial(), wait=rejoins
+        let wait=rejoins
         next.resume(after:service)
         service.close()
         session=next

@@ -9,9 +9,11 @@ iOS Dive runs on the iPhone itself, without a computer in between. It is a modif
 
 ## What is different from Mobile Dive
 
-**Chinese.** The whole interface, faults, notifications and shortcuts. Instant commands such as 打开微信, 返回 and 往下滑一下 in either script. Apps open while you are still saying 打开微信给妈妈发…. Chinese, emoji and mixed text are pasted in one piece. Apps are found by their Chinese name even if the phone shows an English one. Replies are read in the right Chinese voice, and the app no longer takes them for a new request. Instant commands, opening apps mid-sentence and telling its own voice from yours work only with your own mix through OpenRouter.
+**Chinese.** The whole interface, faults, notifications and shortcuts. Instant commands such as 打开微信, 返回 and 往下滑一下 in either script. Apps open while you are still saying 打开微信给妈妈发…. Chinese, emoji and mixed text are pasted in one piece. Apps are found by their Chinese name even if the phone shows an English one. Replies are read in the right Chinese voice, and the app no longer takes them for a new request. Instant commands, opening apps mid-sentence and telling its own voice from yours work with your own model or OpenRouter, not with Skydive.
 
-**Smoother.** Except for the gestures, these apply to **your own mix through OpenRouter**, since Skydive decides its own pace.
+**Your own model.** No particular service to sign up for. Enter an address, online or on your own network, and your iPhone turns your voice into words itself. This is what the app starts with. [How to connect it](Docs/OwnModel.md)
+
+**Smoother.** Except for the gestures, these apply to **your own model** and to **OpenRouter**, since Skydive decides its own pace.
 
 - **Stop means stop.** The first sound of “stop”, “wait” or 停 ends the work at once, without a model. If it turns out to be 停车场在哪 (where is the car park), it is a new request.
 - **“Mhm” doesn't interrupt.** Small sounds and “okay” leave the work alone, unless it had asked you something.
@@ -31,7 +33,7 @@ With a free Apple account, use [the copy without its own VPN](Docs/FreeAccount.m
 
 1. On trusted Wi-Fi tap **Pair this iPhone**, allow Local Network and approve iOS Dive in Settings → Privacy & Security → Developer Mode. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
 2. Tap **Check connection** and approve the temporary VPN. If iOS needs Apple's control files, the app downloads 20.5 MB and sends Apple device details to approve them. Try **Test one tap** before signing in.
-3. Choose an AI. **Connect ChatGPT** uses Skydive by OpenAI and needs an account with access. This is unofficial and experimental, and the sign-in may appear as Codex. **Use OpenRouter instead** lets you pick your own models and pay for what you use. Most of the smoothness above is there.
+3. Tap **Add your own model** (recommended). Enter its address, a key if it needs one and its name, such as `http://192.168.1.20:11434/v1`, and tap **Test and save**. The server has to speak OpenAI's chat format, and the model has to see pictures and use tools. [More about it](Docs/OwnModel.md) **Use something else** offers two other ways: OpenRouter, where you pick models from a list and pay for what you use, and Skydive by OpenAI, which needs a ChatGPT account with access. Skydive is unofficial and experimental here, and the sign-in may appear as Codex.
 4. Start a call and choose **Share Entire Screen**. Say “Open Calculator and multiply 47 by 29.”
 5. Say “stop” at any time. To end the call, say goodbye, stop sharing, or return to the app and tap the stop button. Opening the app alone doesn’t end it.
 

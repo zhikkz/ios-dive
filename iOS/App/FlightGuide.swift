@@ -9,7 +9,8 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page about OpenRouter, the other account that works.
+    /// Opens the page for the owner's own model, and the one about OpenRouter.
+    let own: () -> Void
     let router: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
@@ -43,23 +44,27 @@ struct FlightGuide: View {
         if let fault { return fault.message }
         if repair && !busy {
             return
-                L("iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your ChatGPT sign-in stays in place.")
+                L("iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your AI stays connected.")
         }
         if model.signingIn { return L("Return here after approving in Safari.") }
-        if offer { return L("One small download lets Skydive tap, type and switch apps.") }
+        if offer { return L("One small download lets iOS Dive tap, type and switch apps.") }
         if busy { return model.status.isEmpty ? L("Keep iOS Dive open.") : model.status }
         if !device.paired {
             return device.info.isEmpty
-                ? L("Ask Skydive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started.")
+                ? L("Ask iOS Dive to open apps, tap and type. Pair this iPhone on Wi-Fi to get started.")
                 : device.info
         }
         if complete {
-            return L("Try a tap here, or finish setup and start talking to Skydive.")
+            return L("Try a tap here, or finish setup and start talking.")
         }
         if verified {
-            return model.brain.routed ? L("Connect OpenRouter to use your own models.") : L("Connect ChatGPT to use Skydive.")
+            return switch model.brain {
+            case .own: L("Last step: enter the address of the model that should run your iPhone.")
+            case .mix: L("Connect OpenRouter to use your own models.")
+            case .skydive: L("Connect ChatGPT to use Skydive.")
+            }
         }
-        return L("You’re paired. Let’s make sure Skydive can control your iPhone.")
+        return L("You’re paired. Let’s make sure iOS Dive can control your iPhone.")
     }
     private var note: String {
         if busy { return "" }
@@ -69,7 +74,7 @@ struct FlightGuide: View {
         if !device.paired { return L("Pairing stays on your iPhone. ") + files }
         if offer { return L("20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup.") }
         if verified && !model.signedIn {
-            return L("Independent app. Sign-in may say Codex.")
+            return model.brain == .own ? L("Any server that speaks OpenAI’s chat format, online or on your own network.") : L("Independent app. Sign-in may say Codex.")
         }
         if complete { return L("You’ll approve the mic and screen before each call.") }
         return (LocalRoute.borrowed ? L("Connects through LocalDevVPN. ") : L("Uses a local VPN, which may disconnect yours. ")) + files
@@ -165,7 +170,7 @@ struct FlightGuide: View {
             FlightPage(title: "Setup details", id: "flight.details.done", close: { showingDetails = false }) {
                 FlightSection {
                     info("What it is", "iphone", .sky,
-                        "Apple’s Developer Disk Image adds the controls Skydive needs. Use it only if you’re authorized to use Apple’s developer tools.")
+                        "Apple’s Developer Disk Image adds the controls iOS Dive needs. Use it only if you’re authorized to use Apple’s developer tools.")
                     info("Where it comes from", "arrow.down", .mint,
                         "iOS Dive downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
                     info("What Apple receives", "lock.shield.fill", .lilac,
@@ -236,20 +241,22 @@ struct FlightGuide: View {
         LocalRoute.open()
         device.dismissFault()
     }
-    /// Either account is enough.
+    /// One of the three is enough. The other two are a tap away.
     @ViewBuilder private var accounts: some View {
-        if model.brain.routed {
-            button("Connect OpenRouter", "connect", action: router)
-            other("Use ChatGPT instead") { model.signIn(.skydive) }
-        } else {
-            button("Connect ChatGPT", "connect") { model.signIn() }
-            other("Use OpenRouter instead", action: router)
+        switch model.brain {
+        case .own: button("Add your own model", "connect", action: own)
+        case .mix: button("Connect OpenRouter", "connect", action: router)
+        case .skydive: button("Connect ChatGPT", "connect") { model.signIn() }
         }
-    }
-    private func other(_ label: LocalizedStringKey, action: @escaping () -> Void) -> some View {
-        Button(label, action: action).font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.action)
-            .buttonStyle(.plain).frame(minHeight: 44).contentShape(Rectangle())
-            .accessibilityIdentifier("flight.connect.other")
+        Menu {
+            if model.brain != .own { Button("Your own model", systemImage: "network", action: own) }
+            if model.brain != .mix { Button("OpenRouter", systemImage: "arrow.triangle.branch", action: router) }
+            if model.brain != .skydive { Button("Skydive with ChatGPT", systemImage: "person.fill") { model.signIn(.skydive) } }
+        } label: {
+            Text("Use something else").font(.subheadline.weight(.medium)).foregroundStyle(FlightPalette.action)
+                .frame(minHeight: 44).contentShape(Rectangle())
+        }
+        .accessibilityIdentifier("flight.connect.other")
     }
     private func check() {
         device.repairSuggested = false

@@ -4,17 +4,27 @@ import Foundation
 
 /// A call without one live model. Streaming speech recognition listens, and a
 /// fast vision model does the steps. Both run through the owner's OpenRouter
-/// account. Each step sees only the newest screen, so an old one can't mislead it.
+/// account. With a server of their own, this iPhone listens instead. Each step
+/// sees only the newest screen, so an old one can't mislead it.
 @MainActor final class RouterCall: PhoneCall {
     private let microphone = LiveVoice(rate: 16_000)
     var voice: any VoiceInput { microphone }
     private(set) var counters = [String: Int]()
     private(set) var errors = 0
     private(set) var mayRejoin = true
-    let setup: RouterSetup
+    private(set) var setup: RouterSetup
     /// Tests switch it during a call.
     var hands: RouterModel
-    init(setup: RouterSetup) { self.setup = setup; hands = setup.fitted }
+    init(setup: RouterSetup) {
+        self.setup = setup
+        hands = setup.fitted
+        // A model at home may need a while for a picture.
+        patience = setup.server == nil ? 20 : 60
+        let session = URLSessionConfiguration.ephemeral
+        session.timeoutIntervalForRequest = patience
+        session.httpMaximumConnectionsPerHost = 4
+        http = URLSession(configuration: session)
+    }
 
     var valid: (() -> Bool)?
     var clear: (() -> Bool)?
@@ -31,18 +41,13 @@ import Foundation
     var onTalk: (() -> Void)?
     var reading: (() -> Reading?)?
 
-    private var key = ""
+    private var key: String?
     private var capture: PhoneCapture?
-    private var ears: RouterEars?
+    private var ears: (any Listener)?
     private var active = false
     private var now: Double { LinkBox.clock }
     var alive: Bool { active && valid?() == true }
-    private let http: URLSession = {
-        let setup = URLSessionConfiguration.ephemeral
-        setup.timeoutIntervalForRequest = 20
-        setup.httpMaximumConnectionsPerHost = 4
-        return URLSession(configuration: setup)
-    }()
+    private let http: URLSession, patience: Double
 
     /// The app or screen in front, as FlightLive counts them.
     private var view: UInt64 = 0
@@ -92,19 +97,26 @@ import Foundation
     // MARK: Line
 
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
-        guard let key = RouterVault.read() else { throw GlideError.account(L("Connect OpenRouter first.")) }
-        self.key = key
+        if let server = setup.server { key = OwnVault.read(server) } else {
+            key = RouterVault.read()
+            guard key != nil else { throw GlideError.account(L("Connect OpenRouter first.")) }
+        }
         self.capture = capture
         history.removeAll { $0["role"] as? String == "system" }
         Task.detached(priority: .userInitiated) { SpeechCue.warm() }
         var greeted = false, failures = 0, language = setup.language
         // Only listening needs a lasting line. If it drops, the work goes on.
         while true {
-            let ears = RouterEars(key: key, model: setup.ears, language: language)
+            let ears: any Listener = setup.server == nil ? RouterEars(key: key ?? "", model: setup.ears, language: language)
+                : PhoneEars(language: language) { [microphone] in microphone.lastLoud }
             self.ears = ears
+            var opened = 0.0
             do {
+                // The recognizer is on this iPhone, so nothing has shown yet that the model answers.
+                async let reached: Void = greeted ? () : reach()
                 try await ears.open()
-                failures = 0
+                try await reached
+                opened = now
                 microphone.send = { [weak ears] in ears?.send($0) }
                 if !greeted {
                     greeted = true
@@ -120,6 +132,7 @@ import Foundation
                 }
                 while let words = try await ears.next() {
                     guard active else { return }
+                    failures = 0
                     listen(words)
                 }
             } catch {
@@ -131,6 +144,7 @@ import Foundation
                 if let halted { halt(halted.words, sure: true) }
                 if !active, greeted { return }
                 if error is CancellationError || error is GlideError { throw error }
+                if opened > 0, now - opened > 5 { failures = 0 }
                 failures += 1
                 errors += 1
                 if ears.refused, language != nil {
@@ -138,7 +152,7 @@ import Foundation
                     language = nil
                 } else if let fault = error as? FlightFault {
                     if !greeted || failures > 4 { mayRejoin = ears.mayRetry; throw fault }
-                } else if !greeted, failures > 1 { throw FlightFault.service(L("Couldn’t reach OpenRouter."), by: "OpenRouter") }
+                } else if !greeted, failures > 1 { throw FlightFault.service(L("Couldn’t reach %@.", setup.service), by: setup.service) }
                 onTrouble?("ears \(failures)")
                 try await Task.sleep(for: .milliseconds(200 * failures * failures))
             }
@@ -188,7 +202,7 @@ import Foundation
 
     // MARK: Listening
 
-    private func listen(_ heard: RouterEars.Words) {
+    private func listen(_ heard: HeardWords) {
         let words = heard.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard words.contains(where: { $0.isLetter || $0.isNumber }) else {
             if heard.final { nothing(); began = 0; lulls = 0 }
@@ -453,7 +467,7 @@ import Foundation
 
     // MARK: Working
 
-    private struct Step { var id = ""; var name = ""; var arguments = ""; var done = false }
+    private struct Step { var id: String; var name = ""; var arguments = ""; var done = false }
     private struct Outcome { let step: Step; let ok: Bool; let note: String }
 
     private func serve(_ words: String, gate: Gate, again: Bool = false, ahead: (app: String, done: Task<Bool, Never>)? = nil) async {
@@ -519,7 +533,8 @@ import Foundation
                 for try await piece in try ask(history + (kept ? [] : [request]) + [picture], watch: restarts == 0, think: circle != nil && deep) {
                     if let words = piece.text { text += words }
                     for call in piece.calls {
-                        while steps.count <= call.index { steps.append(Step()) }
+                        // Some servers leave out the id, and then don't take it back empty.
+                        while steps.count <= call.index { steps.append(Step(id: "step_\(turn)_\(steps.count)")) }
                         // A new step means the one before is complete.
                         for index in 0..<call.index { guard await act(index) else { return } }
                         if let id = call.id, !id.isEmpty { steps[call.index].id = id }
@@ -543,12 +558,19 @@ import Foundation
                 // Its owner is told below, or the same screen is tried again.
                 if circle != nil { deep = false }
                 errors += 1
-                strikes += 1
+                // Waiting a minute, again and again, helps nobody.
+                strikes += setup.server != nil && (error as? URLError)?.code == .timedOut ? 5 : 1
                 counters["hands-failed", default: 0] += 1
                 let refusal = error as? Refusal
                 onTrouble?("hands \(refusal?.status ?? (error as NSError).code)")
+                // A setting it doesn't know is easily left out.
+                if let refusal, let next = setup.server?.after(refusal.status, refusal.words) {
+                    setup.server = next
+                    if RouterSetup.own?.server?.base == next.base { RouterSetup.own?.server = next }
+                    if steps.isEmpty { continue }
+                }
                 // Worth asking again. A refused key or used-up credit isn't.
-                if let refusal, [401, 402, 403].contains(refusal.status) || strikes > 8 { mayRejoin = false; finished = true; onError?(refusal.fault); return }
+                if refusal.map({ [401, 402, 403].contains($0.status) || setup.server != nil && (400..<500).contains($0.status) && ![408, 409, 425, 429].contains($0.status) }) == true || strikes > 8 { mayRejoin = false; finished = true; onError?(refused(refusal, last: error)); return }
                 try? await Task.sleep(for: .milliseconds(300))
                 if steps.isEmpty { continue }
             }
@@ -556,7 +578,7 @@ import Foundation
             strikes = 0
             guard await gate.wait(), active, !Task.isCancelled else { return }
             keep()
-            let said = text.trimmingCharacters(in: .whitespacesAndNewlines)
+            let said = RouterReply.spoken(text)
             timings.append(String(format: "%@: asked %.2fs after the voice, first step %.2fs, all %.2fs", steps.isEmpty ? "words" : steps.map(\.name).joined(separator: "+"),
                                   asked - quietAt, (first == 0 ? now : first) - asked, now - asked))
             if timings.count > 200 { timings.removeFirst(100) }
@@ -784,8 +806,6 @@ import Foundation
 
     // MARK: Model
 
-    private struct Piece { struct Call { let index: Int; let id: String?; let name: String?; let arguments: String? }; var text: String?; var calls = [Call]() }
-
     private(set) var spent = 0.0
 
     /// The screen changed after the picture, before the first step was chosen.
@@ -793,14 +813,9 @@ import Foundation
 
     /// With `watch`, a screen that moves on ends this with `Moved`, so a new
     /// picture can go out at once instead of an answer to an old one.
-    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false) throws -> AsyncThrowingStream<Piece, Error> {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/chat/completions")!, timeoutInterval: 20)
-        request.httpMethod = "POST"
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        request.setValue("application/json", forHTTPHeaderField: "Content-Type")
-        request.setValue("iOS Dive", forHTTPHeaderField: "X-Title")
+    private func ask(_ messages: [[String: Any]], watch: Bool, think: Bool = false) throws -> AsyncThrowingStream<RouterReply.Piece, Error> {
+        var request = try setup.ask(setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think), key: key, within: patience)
         request.networkServiceType = .responsiveData
-        request.httpBody = try JSONSerialization.data(withJSONObject: setup.body(messages, hands: hands, folds: capture?.pose?.folds == true, think: think))
         let looked = seen, started = now, sent = request
         return AsyncThrowingStream { feed in
             var chosen = false
@@ -809,29 +824,22 @@ import Foundation
                     guard let (bytes, response) = try await self?.first(sent) else { feed.finish(); return }
                     let status = (response as? HTTPURLResponse)?.statusCode ?? 0
                     guard status == 200 else {
-                        #if DEBUG
                         var reply = Data()
-                        for try await byte in bytes { reply.append(byte); if reply.count > 600 { break } }
-                        self?.timings.append("HTTP \(status) " + String(decoding: reply, as: UTF8.self))
+                        for try await byte in bytes { reply.append(byte); if reply.count > 2000 { break } }
+                        #if DEBUG
+                        self?.timings.append("HTTP \(status) " + String(decoding: reply.prefix(600), as: UTF8.self))
                         #endif
-                        throw Refusal(status: status)
+                        throw Refusal(status: status, words: OwnServer.reason(reply))
                     }
+                    var reader = RouterReply()
                     for try await line in bytes.lines {
-                        guard line.hasPrefix("data: "), line != "data: [DONE]",
-                              let event = (try? JSONSerialization.jsonObject(with: Data(line.dropFirst(6).utf8))) as? [String: Any] else { continue }
-                        if let error = event["error"] as? [String: Any] { throw Refusal(status: error["code"] as? Int ?? 500) }
-                        if let cost = (event["usage"] as? [String: Any])?["cost"] as? Double { self?.spent += cost }
-                        let delta = ((event["choices"] as? [[String: Any]])?.first?["delta"]) as? [String: Any]
-                        var piece = Piece(text: delta?["content"] as? String)
-                        piece.calls = (delta?["tool_calls"] as? [[String: Any]] ?? []).map {
-                            let function = $0["function"] as? [String: Any]
-                            return .init(index: $0["index"] as? Int ?? 0, id: $0["id"] as? String, name: function?["name"] as? String, arguments: function?["arguments"] as? String)
-                        }
+                        guard let piece = try reader.read(line) else { continue }
+                        if let cost = piece.cost { self?.spent += cost }
                         if !piece.calls.isEmpty || piece.text?.isEmpty == false { chosen = true }
                         feed.yield(piece)
                     }
                     feed.finish()
-                } catch { feed.finish(throwing: error) }
+                } catch let broken as RouterReply.Broken { feed.finish(throwing: Refusal(status: broken.status, words: broken.words)) } catch { feed.finish(throwing: error) }
             }
             let guardian = Task { @MainActor [weak self] in
                 while watch, !chosen, !Task.isCancelled, let self {
@@ -843,9 +851,11 @@ import Foundation
         }
     }
     /// Now and then a request sits in a queue for eight seconds. A second one
-    /// is sent after a while, and whichever answers first counts.
+    /// is sent after a while, and whichever answers first counts. A computer at
+    /// home would only have to do the work twice.
     private func first(_ request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let http = http
+        if setup.server != nil { return try await http.bytes(for: request, delegate: Straight()) }
         #if DEBUG
         let meter = Meter { [weak self] note in Task { @MainActor in self?.timings.append(note) } }
         #else
@@ -862,8 +872,24 @@ import Foundation
         }
     }
 
+    /// The model answered at least once, or said that it can't be asked. Any
+    /// answer will do, since not every server has this list.
+    private func reach() async throws {
+        guard let server = setup.server else { return }
+        do { _ = try await http.data(for: setup.request("models", key: key, within: 8), delegate: Straight()) } catch {
+            if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
+            throw FlightFault.silent(server, error)
+        }
+    }
+    /// What to tell the owner when it is no use asking again.
+    private func refused(_ refusal: Refusal?, last error: Error) -> FlightFault {
+        guard let server = setup.server else { return refusal?.fault ?? FlightFault.service(L("Couldn’t reach OpenRouter."), by: "OpenRouter") }
+        return refusal.map { FlightFault.declined(by: server.host, status: $0.status, words: $0.words) } ?? .silent(server, error)
+    }
+
     struct Refusal: Error {
         let status: Int
+        var words = ""
         var fault: FlightFault {
             switch status {
             case 400: .service(L("The model turned down its settings. Look under Your AI, Advanced."), by: "OpenRouter")
@@ -877,10 +903,28 @@ import Foundation
     }
     /// Opens the connection before the first request needs it.
     private func warm() {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!, timeoutInterval: 8)
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         let http = http
-        Task.detached { _ = try? await http.data(for: request) }
+        guard let server = setup.server else {
+            let request = setup.request("key", key: key, within: 8)
+            Task.detached { _ = try? await http.data(for: request) }
+            return
+        }
+        // A computer at home first loads the model, and then reads the manual once
+        // for the whole call. Both can happen before the first sentence. Anywhere
+        // else it would only cost money.
+        guard server.near else { return }
+        var body = setup.body([["role": "user", "content": "Reply with OK."]], hands: hands, folds: capture?.pose?.folds == true)
+        body["stream"] = false
+        body[server.without.contains(.length) ? "max_completion_tokens" : "max_tokens"] = 1
+        guard let request = try? setup.ask(body, key: key, within: 120) else { return }
+        Task.detached { _ = try? await http.data(for: request, delegate: Straight()) }
+    }
+}
+extension FlightFault {
+    static func silent(_ server: OwnServer, _ error: Error) -> Self {
+        let code = (error as? URLError)?.code
+        let certificate: [URLError.Code] = [.serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid, .secureConnectionFailed]
+        return .silent(server.host, near: server.near, trusted: !(code.map(certificate.contains) ?? false)).traced("own model \((error as NSError).code)")
     }
 }
 /// Where a request's time goes, in development builds: connecting, sending the
@@ -917,8 +961,7 @@ final class Meter: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
 
 /// Streaming speech recognition: words while the owner talks, and a sentence
 /// about half a second after they stop.
-final class RouterEars: @unchecked Sendable {
-    struct Words: Sendable { let text: String; let final: Bool; let finished: Double }
+final class RouterEars: Listener, @unchecked Sendable {
     private static let settings = "&audio_format=pcm_16000&commit_strategy=vad&vad_silence_threshold_secs=0.45&min_silence_duration_ms=100&filter_background_audio=true"
     private let socket: URLSessionWebSocketTask
     private let session = URLSession(configuration: .ephemeral)
@@ -946,13 +989,13 @@ final class RouterEars: @unchecked Sendable {
         socket.send(.string("{\"message_type\":\"input_audio_chunk\",\"commit\":false,\"sample_rate\":16000,\"audio_base_64\":\"" + sound.base64EncodedString() + "\"}")) { _ in }
     }
     /// Nil when the line was closed on purpose.
-    func next() async throws -> Words? {
+    func next() async throws -> HeardWords? {
         while true {
             let event = try await receive()
             let text = event["text"] as? String ?? ""
             switch event["message_type"] as? String {
-            case "partial_transcript": return Words(text: text, final: false, finished: event["turn_probability"] as? Double ?? 0)
-            case "committed_transcript", "committed_transcript_with_timestamps": return Words(text: text, final: true, finished: 1)
+            case "partial_transcript": return HeardWords(text: text, final: false, finished: event["turn_probability"] as? Double ?? 0)
+            case "committed_transcript", "committed_transcript_with_timestamps": return HeardWords(text: text, final: true, finished: 1)
             case "session_time_limit_exceeded": throw URLError(.networkConnectionLost)
             default: continue
             }

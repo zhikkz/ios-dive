@@ -113,19 +113,51 @@ import XCTest
         button(app,"flight.pair").tap()
         visible(app,"Controls verified")
         button(app,"flight.connect")
-        visible(app,"Connect ChatGPT to use Skydive.")
-        visible(app,"Independent app. Sign-in may say Codex.")
+        visible(app,"Last step: enter the address of the model that should run your iPhone.")
         XCTAssertFalse(app.buttons["test.closeLogin"].exists)
         capture(app,"connect")
-        // The other account explains itself before anything opens.
+        // OpenRouter explains itself before anything opens.
         button(app,"flight.connect.other").tap()
+        button(app,"OpenRouter").tap()
         button(app,"router.connect")
         capture(app,"openrouter")
         button(app,"router.done").tap()
-        button(app,"flight.connect").tap()
+        // ChatGPT opens its own page, and leaving it changes nothing.
+        button(app,"flight.connect.other").tap()
+        button(app,"Skydive with ChatGPT").tap()
         button(app,"test.closeLogin").tap()
         button(app,"flight.connect")
         XCTAssertFalse(app.buttons["flight.start"].exists)
+    }
+    /// An address, a name and one test are enough. No account, and nothing filled in for its owner.
+    func testOwnModel() {
+        let app = open("--test-paired")
+        defer { app.terminate() }
+        visible(app,"Controls verified")
+        button(app,"flight.connect").tap()
+        let address=app.textFields["own.address"].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout:5))
+        XCTAssertEqual(address.value as? String,address.placeholderValue)
+        address.tap()
+        address.typeText("http://example.com")
+        button(app,"own.test").tap()
+        visible(app,"Without https, only addresses on your own network work. Your screen and key would be readable on the way.")
+        address.tap()
+        address.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:20)+"192.168.1.20:11434")
+        visible(app,"Requests go to http://192.168.1.20:11434/v1/chat/completions")
+        let model=app.textFields["own.model"].firstMatch
+        model.tap()
+        model.typeText("blind")
+        button(app,"own.test").tap()
+        visible(app,"It answered without taking the step. The model or its server may not support tools.")
+        button(app,"own.save")
+        model.tap()
+        model.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:5)+"seer")
+        button(app,"own.test").tap()
+        visible(app,"Hit the target in 1.2 s. Saved.")
+        capture(app,"own-model")
+        button(app,"own.finish").tap()
+        button(app,"flight.finish")
     }
     func testKeyboardChoice() {
         let app = open("--test-paired", "--test-signed-in")
@@ -149,6 +181,9 @@ import XCTest
         let app = open("--test-paired", "--test-signed-in")
         button(app, "flight.settings").tap()
         button(app, "settings.brain").tap()
+        visible(app, "192.168.1.20:11434 sees your screen. This iPhone turns your voice into words itself.")
+        capture(app, "ai-own")
+        button(app, "ai.skydive").tap()
         visible(app, "OpenAI hears you and sees your screen.")
         capture(app, "ai-skydive")
         button(app, "ai.mix").tap()

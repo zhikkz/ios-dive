@@ -67,6 +67,9 @@ struct RouterSetup: Codable, Equatable, Sendable {
         var foresees: Bool { self == .scribe3 }
     }
     var hands: RouterModel
+    /// The owner's own server. Nil means OpenRouter. With one, this iPhone turns
+    /// speech into words by itself.
+    var server: OwnServer?
     var ears = Ears.scribe3
     /// Think as soon as the owner seems to have finished, and open a named app
     /// while they are still talking.
@@ -82,12 +85,13 @@ struct RouterSetup: Codable, Equatable, Sendable {
     /// The language its owner speaks, such as "zh". Nil lets the recognizer tell,
     /// which also takes two languages in one sentence.
     var language: String?
-    init(hands: RouterModel) { self.hands = hands }
+    init(hands: RouterModel, server: OwnServer? = nil) { self.hands = hands; self.server = server }
     /// How many of the settings under Advanced its owner has changed.
     var changes: Int { tuning.changes + (eager ? 0 : 1) + (instant ? 0 : 1) + (language == nil ? 0 : 1) }
 
     /// Everything in a request but its words, picture and tools.
     func options(for hands: RouterModel) -> [String: Any] {
+        if let server { return options(for: hands, at: server) }
         var body: [String: Any] = [
             "model": hands.id, "stream": true, "temperature": tuning.temperature ?? 0, "max_tokens": 1200, "tool_choice": "auto",
             "provider": ["sort": "latency", "data_collection": "deny"], "usage": ["include": true],
@@ -106,6 +110,21 @@ struct RouterSetup: Codable, Equatable, Sendable {
             if [.medium, .high].contains(thinking) { body["max_tokens"] = 8000 }
         }
         add(tuning.json)
+        return body
+    }
+    /// Only what every server knows. An owner can add the rest as JSON.
+    private func options(for hands: RouterModel, at server: OwnServer) -> [String: Any] {
+        var body: [String: Any] = ["model": hands.id, "stream": true]
+        if let temperature = tuning.temperature { body["temperature"] = temperature } else if !server.without.contains(.temperature) { body["temperature"] = 0 }
+        if !server.without.contains(.choice) { body["tool_choice"] = "auto" }
+        // A model that thinks without being asked needs room for it.
+        var length = 2048
+        if let thinking = tuning.thinking {
+            body["reasoning_effort"] = thinking == .off ? "none" : thinking.rawValue
+            if [.medium, .high].contains(thinking) { length = 8000 }
+        }
+        body[server.without.contains(.length) ? "max_completion_tokens" : "max_tokens"] = length
+        for (key, value) in RouterTuning.object(tuning.json) ?? [:] where !["messages", "tools", "stream"].contains(key) { body[key] = value }
         return body
     }
 
@@ -127,6 +146,13 @@ struct RouterSetup: Codable, Equatable, Sendable {
             kept = newValue
             UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: slot)
         }
+    }
+
+    private static let ownSlot = "own-setup"
+    /// The model at an address its owner gave, once there is one.
+    @MainActor static var own: Self? {
+        get { UserDefaults.standard.data(forKey: ownSlot).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }.flatMap { $0.server == nil ? nil : $0 } }
+        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: ownSlot) }
     }
 
     /// Three places between fast and careful.
@@ -157,11 +183,24 @@ struct RouterTally: Codable, Equatable, Sendable {
     }
 }
 
+/// Takes no detours. A server that sends a request on to another address would
+/// send the owner's screen there too.
+final class Straight: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
+                    completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
+}
+
 /// OpenRouter's public list and the owner's own balance.
 enum RouterCatalog {
     static func models() async throws -> [RouterModel] {
         let (data, _) = try await URLSession(configuration: .ephemeral).data(from: URL(string: "https://openrouter.ai/api/v1/models")!)
         return read(data)
+    }
+    /// The names a server of the owner's own offers. Not every server has a list.
+    static func names(at server: OwnServer, key: String?) async throws -> [String] {
+        var request = URLRequest(url: server.address("models"), timeoutInterval: 10)
+        if let key, !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
+        return OwnServer.models(try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()).0)
     }
     /// Only models that can see a picture and answer with steps.
     static func read(_ data: Data) -> [RouterModel] {

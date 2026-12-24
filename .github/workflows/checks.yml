@@ -69,7 +69,7 @@ jobs:
           test -s "$app/PlugIns/iOSDiveRoute.appex/Info.plist"
           test -s "$app/zh-Hans.lproj/Localizable.strings"
           plutil -lint "$app"/zh-Hans.lproj/*.strings
-      - name: Chinese screens
+      - name: Local network and Chinese screens
         run: |
           # A Mac may have several versions of iOS 27, some only for one iPhone.
           # An iPhone Duo has two screens, so a still would have to name one.
@@ -83,8 +83,12 @@ jobs:
                           found.append((phone.endswith(".iPhone-18-Pro"), [int(n) for n in each["version"].split(".")], phone, each["identifier"]))
           print(*max(found)[2:])')
           echo "$device with $runtime"
-          FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
-            bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-24 fault-31 report
+          sim=$(xcrun simctl create 'Checks' "$device" "$runtime")
+          xcrun simctl boot "$sim"
+          xcrun simctl bootstatus "$sim" > /dev/null
+          bash Tests/Flight/Network.sh "$sim" build/free/Payload/iOSDive.app
+          FLIGHT_SIM_ID="$sim" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
+            bash Tests/Flight/run.sh --preview guest paired prepare connect own ai ready listening asking reply fault-24 fault-31 fault-77 report
       - if: always()
         uses: actions/upload-artifact@v4
         with:

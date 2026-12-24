@@ -3,17 +3,29 @@ import Foundation
 
 /// Who runs the phone.
 enum Brain: String, CaseIterable, Sendable {
-    /// Skydive is one OpenAI model that listens, watches and acts. `mix` is a
-    /// speech service and a vision model of the owner's choice, both paid from
-    /// their OpenRouter account.
-    case skydive, mix
+    /// `own` is a model at any address its owner enters, also on the home network.
+    /// `mix` is a speech service and a vision model of the owner's choice, both
+    /// paid from their OpenRouter account. Skydive is one OpenAI model that
+    /// listens, watches and acts.
+    case own, mix, skydive
     private static let slot = "brain"
     static var chosen: Self {
-        get { UserDefaults.standard.string(forKey: slot).flatMap(Self.init) ?? .skydive }
+        get { UserDefaults.standard.string(forKey: slot).flatMap(Self.init) ?? .own }
         set { UserDefaults.standard.set(newValue.rawValue, forKey: slot) }
     }
-    var routed: Bool { self == .mix }
+    /// Nobody has chosen yet, so it is our recommendation.
+    static var open: Bool { UserDefaults.standard.string(forKey: slot) == nil }
+    /// Listening and acting are two parts, and the app runs the loop between them.
+    var routed: Bool { self != .skydive }
     /// What the app calls it in a sentence or on a button.
     var name: String { routed ? "iOS Dive" : "Skydive" }
-    var account: String { routed ? "OpenRouter" : "ChatGPT" }
+    var account: String {
+        switch self {
+        case .own: L("your own model")
+        case .mix: "OpenRouter"
+        case .skydive: "ChatGPT"
+        }
+    }
+    /// Who a failure is about.
+    var service: String { self == .skydive ? "Skydive" : account }
 }

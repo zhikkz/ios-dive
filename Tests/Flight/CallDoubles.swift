@@ -32,6 +32,18 @@ enum RouterVault {
     static func read() -> String? { next }
 }
 
+enum OwnVault { static func read(_ server: OwnServer) -> String? { RouterVault.next } }
+/// Hears what the scene says, like the recognizer of the phone after SpeechTurn.
+final class PhoneEars: Listener, @unchecked Sendable {
+    let mayRetry = true, refused = false
+    private let name = RouterVault.next
+    init(language: String?, loud: @escaping @Sendable () -> Double) {}
+    func open() async throws {}
+    func send(_ sound: Data) {}
+    func next() async throws -> HeardWords? { try await Desk.words(name) }
+    func close() {}
+}
+
 /// One line to the pretend OpenRouter.
 @MainActor final class Desk {
     static var all = [String: Desk]()
@@ -46,7 +58,15 @@ enum RouterVault {
     var delay = 0.03
     var heard = [String](), listeners = [CheckedContinuation<String, Error>]()
     var addresses = [String](), refuses: (String) -> Bool = { _ in false }
-    enum Reply { case say(String), step(String, String), fail(Int) }
+    /// Other requests, and whether nobody is at that address.
+    var others = [URLRequest](), away = false
+    enum Reply { case say(String), step(String, String), fail(Int), refuse(Int, String), hang }
+    static func words(_ name: String) async throws -> HeardWords {
+        guard let desk = all[name] else { throw URLError(.cannotConnectToHost) }
+        let line = !desk.heard.isEmpty ? desk.heard.removeFirst() : try await withCheckedThrowingContinuation { desk.listeners.append($0) }
+        let event = try JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
+        return HeardWords(text: event["text"] as! String, final: event["message_type"] as? String == "committed_transcript", finished: event["turn_probability"] as? Double ?? 0)
+    }
 
     func hear(_ text: String, final: Bool = false, finished: Double = 0) {
         let body: [String: Any] = ["message_type": final ? "committed_transcript" : "partial_transcript", "text": text, "turn_probability": finished]
@@ -67,7 +87,8 @@ enum RouterVault {
 struct URLRequest: @unchecked Sendable {
     enum Kind { case responsiveData }
     var url: URL, httpMethod = "GET", httpBody: Data?, networkServiceType: Kind?, fields = [String: String]()
-    init(url: URL, timeoutInterval: Double = 60) { self.url = url }
+    let limit: Double
+    init(url: URL, timeoutInterval: Double = 60) { self.url = url; limit = timeoutInterval }
     mutating func setValue(_ value: String, forHTTPHeaderField name: String) { fields[name] = value }
     var key: String { String((fields["Authorization"] ?? "").dropFirst(7)) }
 }
@@ -108,13 +129,20 @@ final class URLSession: @unchecked Sendable {
     struct AsyncBytes: AsyncSequence, Sendable {
         typealias Element = UInt8
         let lines: AsyncThrowingStream<String, Error>
-        struct AsyncIterator: AsyncIteratorProtocol { mutating func next() async throws -> UInt8? { nil } }
-        func makeAsyncIterator() -> AsyncIterator { AsyncIterator() }
+        var all = [UInt8]()
+        struct AsyncIterator: AsyncIteratorProtocol { var rest: ArraySlice<UInt8>; mutating func next() async throws -> UInt8? { rest.popFirst() } }
+        func makeAsyncIterator() -> AsyncIterator { AsyncIterator(rest: all[...]) }
     }
     init(configuration: URLSessionConfiguration) {}
     func invalidateAndCancel() {}
     func webSocketTask(with request: URLRequest) -> URLSessionWebSocketTask { URLSessionWebSocketTask(request) }
-    func data(for request: URLRequest) async throws -> (Data, URLResponse) { (Data(), HTTPURLResponse(200)) }
+    func data(for request: URLRequest, delegate: URLSessionTaskDelegate? = nil) async throws -> (Data, URLResponse) {
+        try await MainActor.run {
+            Desk.all[request.key]?.others.append(request)
+            if Desk.all[request.key]?.away == true { throw URLError(.cannotConnectToHost) }
+        }
+        return (Data(), HTTPURLResponse(200))
+    }
     func data(from url: URL) async throws -> (Data, URLResponse) { (Data(), HTTPURLResponse(200)) }
     func bytes(for request: URLRequest, delegate: URLSessionTaskDelegate?) async throws -> (AsyncBytes, URLResponse) {
         let (replies, delay) = await MainActor.run { () -> ([Desk.Reply]?, Double) in
@@ -123,6 +151,11 @@ final class URLSession: @unchecked Sendable {
             return (desk.answer(turn, desk), desk.delay)
         }
         try await Task.sleep(for: .seconds(replies == nil ? 60 : delay))
+        if case .hang? = replies?.first { throw URLError(.timedOut) }
+        if case .refuse(let status, let words)? = replies?.first {
+            let reply = try! JSONSerialization.data(withJSONObject: ["error": ["message": words]])
+            return (AsyncBytes(lines: AsyncThrowingStream { $0.finish() }, all: Array(reply)), HTTPURLResponse(status))
+        }
         if case .fail(let status)? = replies?.first { return (AsyncBytes(lines: AsyncThrowingStream { $0.finish() }), HTTPURLResponse(status)) }
         return (AsyncBytes(lines: AsyncThrowingStream { feed in
             for (index, reply) in (replies ?? []).enumerated() {
@@ -130,7 +163,7 @@ final class URLSession: @unchecked Sendable {
                 switch reply {
                 case .say(let words): delta["content"] = words
                 case .step(let name, let arguments): delta["tool_calls"] = [["index": index, "id": "s\(index)", "function": ["name": name, "arguments": arguments]] as [String: Any]]
-                case .fail: break
+                case .fail, .refuse, .hang: break
                 }
                 feed.yield("data: " + String(decoding: try! JSONSerialization.data(withJSONObject: ["choices": [["delta": delta]]]), as: UTF8.self))
             }

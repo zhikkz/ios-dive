@@ -24,6 +24,7 @@ struct SettingsPage: View {
     let canSignIn: Bool
     let brain: Brain
     let use: (Brain) -> Void
+    let connect: (RouterSetup, String?) -> String?
     let go: (SettingsStep) -> Void
     let signOut: () -> Void
     let close: () -> Void
@@ -32,6 +33,7 @@ struct SettingsPage: View {
     @State private var alerts: UNAuthorizationStatus?
     @State private var choosing = false
     @State private var mix = RouterSetup.saved
+    @State private var own = RouterSetup.own
     /// iOS hasn't asked yet, or hasn't said.
     private var unknown: Bool { alerts == nil || alerts == .notDetermined }
 
@@ -42,11 +44,13 @@ struct SettingsPage: View {
                 Status(title: "This iPhone", icon: "iphone", hue: .sky, state: paired ? "Paired" : "Pair", good: paired,
                     id: "settings.pair") { go(.pair) }
                 Button { choosing = true } label: {
-                    FlightRow(title: "Your AI", note: "\(brain.routed ? L("Your own mix with %@", mix.hands.name) : L("Skydive by OpenAI"))", icon: "sparkles", hue: .lilac) { RowArrow() }
+                    FlightRow(title: "Your AI", note: "\(choice)", icon: "sparkles", hue: .lilac) { RowArrow() }
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("settings.brain")
-                Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
-                    id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) }
+                if brain != .own {
+                    Status(title: LocalizedStringKey(brain.account), icon: "person.fill", hue: .mint, state: signedIn ? "Connected" : "Connect", good: signedIn,
+                        id: "account") { go(canSignIn ? .signIn : paired ? .guide : .pair) }
+                }
                 Status(title: "Microphone", note: microphone == .undetermined ? "iOS asks when you start your first call" : nil,
                     icon: "mic.fill", hue: .rose, state: microphone == .granted ? "On" : microphone == .denied ? "Turn on" : nil,
                     good: microphone == .granted ? true : microphone == .denied ? false : nil, leaves: true, id: "settings.mic",
@@ -94,13 +98,23 @@ struct SettingsPage: View {
             Text("iOS Dive \(Bundle.main.version)").font(.footnote).foregroundStyle(FlightPalette.detail)
                 .frame(maxWidth: .infinity).textSelection(.enabled)
         }
-        .sheet(isPresented: $choosing, onDismiss: { mix = .saved }) {
-            YourAIPage(brain: brain, use: use) { choosing = false }
+        .sheet(isPresented: $choosing, onDismiss: { mix = .saved; own = .own }) {
+            YourAIPage(brain: brain, use: use, connect: connect) { choosing = false }
         }
         .task(id: scene) {
             guard scene == .active else { return }
             microphone = AVAudioApplication.shared.recordPermission
             alerts = await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    }
+}
+
+extension SettingsPage {
+    private var choice: String {
+        switch brain {
+        case .own: own.map { $0.hands.name + " · " + ($0.server?.host ?? "") } ?? L("Add your own model")
+        case .mix: L("Your own mix with %@", mix.hands.name)
+        case .skydive: L("Skydive by OpenAI")
         }
     }
 }
@@ -112,8 +126,8 @@ private struct SettingsSummary: View {
     let muted: Bool
     let brain: Brain
     private var words: (title: LocalizedStringKey, note: LocalizedStringKey) {
-        if !paired { return ("Set up this iPhone", "\(L("Pair it on Wi-Fi, then connect %@.", brain.account))") }
-        if !signedIn { return ("Almost ready", "\(L("Connect %@ to start talking.", brain.account))") }
+        if !paired { return ("Set up this iPhone", brain == .own ? "Pair it on Wi-Fi, then add your own model." : "\(L("Pair it on Wi-Fi, then connect %@.", brain.account))") }
+        if !signedIn { return ("Almost ready", brain == .own ? "Add your own model under Your AI to start talking." : "\(L("Connect %@ to start talking.", brain.account))") }
         if muted { return ("\(L("%@ can’t hear you", brain.name))", "Turn on the microphone to start talking.") }
         return ("Ready to go", "Start a call and say what you need.")
     }
@@ -291,18 +305,18 @@ private struct SettingsPrivacy: View {
     @State private var removing = false
     var body: some View {
         FlightSection(title: "Account and privacy",
-            footer: brain.routed
-                ? "What your calls send and cost is under Your AI. iOS Dive is an independent app."
+            footer: brain == .own ? "Your screen goes to the address you entered. Your voice stays on this iPhone."
+                : brain.routed ? "What your calls send and cost is under Your AI. iOS Dive is an independent app."
                 : "Calls use your ChatGPT allowance. iOS Dive is an independent app. Its experimental sign-in may appear as Codex.") {
             Outside(title: "Privacy", note: "What is shared, and with whom", icon: "hand.raised.fill", hue: .lilac,
                 link: URL(string: "https://github.com/zhikkz/ios-dive/blob/HEAD/Docs/\(HomeLanguage.shown ? "zh-Hans/" : "")Privacy.md")!)
             if signedIn {
                 Button { leaving = true } label: {
-                    FlightRow(title: "\(L("Sign out of %@", brain.account))", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
+                    FlightRow(title: "\(brain == .own ? L("Remove address and key") : L("Sign out of %@", brain.account))", icon: "rectangle.portrait.and.arrow.right", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.logout")
-                .confirmationDialog("Sign out of iOS Dive?", isPresented: $leaving, titleVisibility: .visible) {
-                    Button("Sign out", role: .destructive, action: signOut)
+                .confirmationDialog(Text(brain == .own ? "Remove your model’s address and key?" : "Sign out of iOS Dive?"), isPresented: $leaving, titleVisibility: .visible) {
+                    Button(brain == .own ? "Remove" : "Sign out", role: .destructive, action: signOut)
                 }
             }
             if paired {
@@ -313,7 +327,7 @@ private struct SettingsPrivacy: View {
                 .confirmationDialog(Text(LocalRoute.borrowed ? "Remove the pairing?" : "Remove the pairing and local VPN?"), isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove pairing", role: .destructive, action: forget)
                 } message: {
-                    Text("Skydive can’t control this iPhone until you pair again.")
+                    Text("iOS Dive can’t control this iPhone until you pair again.")
                 }
             }
         }

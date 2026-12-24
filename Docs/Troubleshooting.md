@@ -493,15 +493,15 @@ The message says what ended the call. Start again when you’re ready.
 
 **Microphone is off**
 
-Skydive can’t hear you without the microphone.
+iOS Dive can’t hear you without the microphone.
 
 1. Tap Open Settings and turn on Microphone.
 
 ### MD-72
 
-**Skydive isn’t getting your screen**
+**iOS Dive isn’t getting your screen**
 
-The screen or microphone stopped reaching OpenAI.
+The screen or microphone stopped coming in.
 
 1. Start again, turn on Microphone and choose Share Entire Screen.
 2. Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected.
@@ -549,5 +549,47 @@ OpenAI turned down the ChatGPT account you connected (HTTP 401 or 403). This is 
 3. If you have more than one account or workspace, sign out in iOS Dive and connect the right one.
 
 Plans and regions change. [OpenAI’s Skydive page](https://help.openai.com/en/articles/20001745-using-skydive-on-your-mac) has the current list.
+
+### MD-77
+
+**Your own model didn’t answer**
+
+Nothing answered at the address you entered, or iOS doesn’t trust its certificate. The app shows which. Pairing and setup aren’t affected.
+
+For a model on your own network:
+
+1. Check that the computer is on, and that its server also accepts other devices on your network. Most only listen to their own computer at first. [How to change that](OwnModel.md#a-model-at-home)
+2. Put this iPhone on the same Wi-Fi as that computer. Guest networks often keep devices apart.
+3. In iPhone Settings → Privacy & Security → Local Network, turn on iOS Dive.
+4. Open the address with `/models` at the end in Safari on this iPhone, such as `http://192.168.1.20:11434/v1/models`. If Safari can’t reach it either, look at the computer and its firewall.
+
+For a model online:
+
+1. Check the address under Settings → Your AI.
+2. Check your internet connection and try again.
+3. If you normally use a VPN, the local VPN replaced it for this call. See [Keep your own VPN](#keep-your-own-vpn).
+
+If the app says that iOS doesn’t trust the certificate, begin the address with `http://` on your own network. Anywhere else, the server needs a certificate that iOS accepts.
+
+### MD-78
+
+**Your own model turned this down**
+
+The server answered, but refused the request. The app shows what it said. The report only holds the number of the error.
+
+1. Check the address, key and model under Settings → Your AI. Test them there.
+2. The model has to see pictures and use tools. Many models can do only one of the two.
+3. If it mentions the context or too many tokens, [raise the context length](OwnModel.md#a-model-at-home).
+4. If it mentions `tool_choice` or a parser, start the server with tool calling on. vLLM needs `--enable-auto-tool-choice` and `--tool-call-parser`.
+
+### MD-79
+
+**Speech recognition isn’t ready**
+
+With your own model, this iPhone turns your speech into words. iOS didn’t have what it needs for that.
+
+1. Connect to the internet once, so iOS can download your language.
+2. Pick another one under Settings → Your AI → Advanced → Spoken language.
+3. If that doesn’t help, choose OpenRouter or Skydive under Your AI. They don’t need it.
 
 <!-- Changed for iOS Dive. See NOTICE. -->

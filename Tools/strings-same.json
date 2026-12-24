@@ -3,6 +3,6 @@
   "same": [
     "Skydive", "iOS Dive", "OpenRouter", "ChatGPT", "GitHub", "ElevenLabs", "Mobile Dive", "zhikkz/ios-dive",
     "dive.display", "dive.voice", "iOS Dive • paired device", "iOS Dive • foreground", "iOS Dive • app names", "iOS Dive • pairing port",
-    "Ended.", "Unavailable.", "Expired.", "Not done yet. Look at the new screen first."
+    "Ended.", "Unavailable.", "Expired.", "Not done yet. Look at the new screen first.", "http://192.168.1.20:11434/v1"
   ]
 }

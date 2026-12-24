@@ -55,9 +55,22 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
-        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen.
+        NSLocalNetworkUsageDescription: Pair this iPhone for on-device control while you share your screen, and reach your own model if it runs on your network.
         NSCameraUsageDescription: "The WebRTC library supports camera video. iOS Dive shares only your screen and microphone during a session and does not request camera access."
-        NSMicrophoneUsageDescription: "During a call, your voice and the entire shared screen go to the AI service you chose: OpenAI for Skydive, or OpenRouter and the makers of your own models."
+        NSMicrophoneUsageDescription: "iOS Dive listens during a call. With your own model, this iPhone turns your voice into words itself. With Skydive or OpenRouter, your voice goes to them. The entire shared screen goes to the AI you chose."
+        # Plain http only for addresses on the owner's own network, the same ones as
+        # in OwnServer.near. Before iOS 17 the first key covered addresses in
+        # numbers too. Now each range needs its own entry.
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true
+          NSExceptionDomains:
+            10.0.0.0/8: {NSExceptionAllowsInsecureHTTPLoads: true}
+            172.16.0.0/12: {NSExceptionAllowsInsecureHTTPLoads: true}
+            192.168.0.0/16: {NSExceptionAllowsInsecureHTTPLoads: true}
+            169.254.0.0/16: {NSExceptionAllowsInsecureHTTPLoads: true}
+            100.64.0.0/10: {NSExceptionAllowsInsecureHTTPLoads: true}
+            fc00::/7: {NSExceptionAllowsInsecureHTTPLoads: true}
+            fe80::/10: {NSExceptionAllowsInsecureHTTPLoads: true}
         UIBackgroundModes: [audio, screen-capture]
         NSBonjourServices: ["_remotepairing-pairable-host._tcp", "_remotepairing._tcp"]
         BGTaskSchedulerPermittedIdentifiers: ["$(PRODUCT_BUNDLE_IDENTIFIER).pairing.*"]

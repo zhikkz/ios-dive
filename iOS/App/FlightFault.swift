@@ -222,10 +222,10 @@ extension FlightFault {
         Self(code: 70, title: "Session ended", message: message)
     }
     static let microphone = Self(code: 71, title: "Microphone is off",
-        message: "Skydive can’t hear you without the microphone.",
+        message: "iOS Dive can’t hear you without the microphone.",
         steps: ["Tap Open Settings and turn on Microphone."], fix: .appSettings)
-    static let noMedia = Self(code: 72, title: "Skydive isn’t getting your screen",
-        message: "The screen or microphone stopped reaching OpenAI.",
+    static let noMedia = Self(code: 72, title: "iOS Dive isn’t getting your screen",
+        message: "The screen or microphone stopped coming in.",
         steps: ["Start again, turn on Microphone and choose Share Entire Screen.",
                 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected."])
     static func service(_ message: String, by name: String = "Skydive") -> Self {
@@ -262,6 +262,37 @@ extension FlightFault {
         return Self(code: 75, title: "Skydive stopped the call", message: message, steps: steps).traced(trouble.note)
     }
 
+    /// A server of the owner's own. Its address and words are for the owner only,
+    /// so they stay out of the title, the steps and the report.
+    static func silent(_ host: String, near: Bool, trusted: Bool = true) -> Self {
+        guard trusted else {
+            return Self(code: 77, title: "Your own model didn’t answer", message: L("iOS doesn’t trust the certificate of %@.", host),
+                steps: ["On your own network, begin the address with http:// instead of https://.",
+                        "Anywhere else, the server needs a certificate that iOS accepts."])
+        }
+        return Self(code: 77, title: "Your own model didn’t answer", message: L("Nothing answered at %@.", host),
+            steps: near ? ["Check that the computer is on, and that its server also accepts other devices on your network.",
+                           "Put this iPhone on the same Wi-Fi as that computer.",
+                           "In iPhone Settings → Privacy & Security → Local Network, turn on iOS Dive."]
+                : ["Check the address under Settings → Your AI.", "Check your internet connection and try again.",
+                   "If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead."])
+    }
+    static func declined(by host: String, status: Int, words: String) -> Self {
+        let reason: String = switch status {
+        case 401, 403: L("It didn’t accept the key.")
+        case 404 where words.isEmpty: L("It doesn’t know this address or model.")
+        default: words.isEmpty ? L("It answered with error %@.", status) : L("It says: %@", words)
+        }
+        return Self(code: 78, title: "Your own model turned this down", message: reason,
+            steps: ["Check the address, key and model under Settings → Your AI. Test them there.",
+                    "The model has to see pictures and use tools."]).traced("HTTP \(status)")
+    }
+    static let deaf = Self(code: 79, title: "Speech recognition isn’t ready",
+        message: "With your own model, this iPhone turns your speech into words. iOS didn’t have what it needs for that.",
+        steps: ["Connect to the internet once, so iOS can download your language.",
+                "Pick another one under Settings → Your AI → Advanced → Spoken language.",
+                "If that doesn’t help, choose OpenRouter or Skydive under Your AI. They don’t need it."])
+
     /// OpenAI answered the request to start a call with something else.
     static func declined(_ status: Int, _ reply: Data) -> Self {
         let event = (try? JSONSerialization.jsonObject(with: reply)) as? [String: Any] ?? [:]
@@ -282,7 +313,8 @@ extension FlightFault {
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,
         .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .account("Expired."),
-        .refused(ServiceTrouble([:])), .refused(ServiceTrouble([:], status: 403))]
+        .refused(ServiceTrouble([:])), .refused(ServiceTrouble([:], status: 403)),
+        .silent("192.168.1.20", near: true), .declined(by: "192.168.1.20", status: 404, words: ""), .deaf]
 }
 
 /// An error from Skydive, reduced to fixed words. Its own text can quote what

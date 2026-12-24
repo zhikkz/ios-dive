@@ -6,20 +6,62 @@ import SwiftUI
 struct YourAIPage: View {
     let brain: Brain
     let use: (Brain) -> Void
+    /// Saves a model of the owner's own and says what was wrong otherwise.
+    let connect: (RouterSetup, String?) -> String?
     let close: () -> Void
     @State private var setup = RouterSetup.saved
+    @State private var own = RouterSetup.own
 
     var body: some View {
         FlightPage(title: "Your AI", id: "ai.done", close: close) {
             VStack(spacing: 10) {
-                Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
+                Choice(title: "Your own model", note: "Recommended. Any address, also at home", chosen: brain == .own, id: "ai.own") { use(.own) }
                 Choice(title: "Your own mix", note: "On OpenRouter. Experimental", chosen: brain == .mix, id: "ai.mix") { use(.mix) }
+                Choice(title: "Skydive", note: "On your ChatGPT plan", chosen: brain == .skydive, id: "ai.skydive") { use(.skydive) }
             }
-            if brain == .mix { MixSections(setup: $setup) } else {
-                Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
+            switch brain {
+            case .own:
+                if let given = Binding($own) { OwnSections(setup: given, save: save) } else { OwnForm(save: save, done: close) }
+            case .mix: MixSections(setup: $setup)
+            case .skydive: Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
             }
         }
+        .scrollDismissesKeyboard(.interactively)
         .onChange(of: setup) { _, next in RouterSetup.saved = next }
+        .onChange(of: own) { _, next in if let next { RouterSetup.own = next } }
+    }
+    private func save(_ next: RouterSetup, _ key: String?) -> String? {
+        let trouble = connect(next, key)
+        if trouble == nil { own = RouterSetup.own }
+        return trouble
+    }
+}
+private struct OwnSections: View {
+    @Binding var setup: RouterSetup
+    let save: (RouterSetup, String?) -> String?
+    @State private var last = RouterTally.last
+    var body: some View {
+        FlightSection(footer: "\(L("%@ sees your screen. This iPhone turns your voice into words itself.", setup.server?.host ?? ""))") {
+            NavigationLink { OwnEditor(save: save) } label: {
+                FlightRow(title: "Address and model", note: "\([setup.server?.host, setup.hands.name].compactMap { $0 }.joined(separator: " · "))", icon: "network", hue: .sky) { RowArrow() }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("ai.address")
+            NavigationLink { AdvancedPage(setup: $setup) } label: {
+                FlightRow(title: "Advanced", note: setup.changes == 0 ? nil : "\(L("%@ changed", setup.changes))",
+                    icon: "slider.horizontal.3", hue: .lilac) { RowArrow() }
+            }
+            .buttonStyle(RowButton()).accessibilityIdentifier("ai.advanced")
+            if let last, last.model == setup.hands.name {
+                FlightRow(title: "Last call", note: "\(last.words(priced: false))", icon: "clock.fill", hue: .mint)
+            }
+        }
+    }
+}
+private extension RouterTally {
+    /// What the choices did for their owner, in numbers only.
+    func words(priced: Bool) -> String {
+        [L(requests == 1 ? "%@ request" : "%@ requests", requests), each.map { L("%@ a step", ModelPrice.seconds($0)) }, priced ? ModelPrice.words(dollars * 100) : nil]
+            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 struct SmallPrint: ViewModifier {
@@ -78,7 +120,7 @@ private struct MixSections: View {
         }
         FlightSection(footer: "\(L("ElevenLabs hears you. %@ sees your screen.", setup.hands.maker))") {
             if let last {
-                FlightRow(title: "Last call", note: "\(words(last))", icon: "clock.fill", hue: .lilac)
+                FlightRow(title: "Last call", note: "\(last.words(priced: true))", icon: "clock.fill", hue: .lilac)
             }
             Link(destination: URL(string: "https://openrouter.ai/activity")!) {
                 FlightRow(title: "OpenRouter credit", icon: "creditcard.fill", hue: .mint) {
@@ -95,11 +137,6 @@ private struct MixSections: View {
     private var footer: LocalizedStringKey? {
         if setup.hands.passed == nil { return "Not tested." }
         return setup.tuning.changes > 0 ? "Tested without your own settings." : nil
-    }
-    /// What the choices above did for its owner, in numbers only.
-    private func words(_ tally: RouterTally) -> String {
-        [L(tally.requests == 1 ? "%@ request" : "%@ requests", tally.requests), tally.each.map { L("%@ a step", ModelPrice.seconds($0)) }, ModelPrice.words(tally.dollars * 100)]
-            .compactMap { $0 }.joined(separator: " · ")
     }
 }
 
@@ -237,9 +274,9 @@ struct ChoicePage<Content: View>: View {
         .navigationTitle(title).navigationBarTitleDisplayMode(.inline)
     }
 }
-private struct Pick: View {
+struct Pick: View {
     let title: LocalizedStringKey
-    let note: LocalizedStringKey
+    var note: LocalizedStringKey?
     let chosen: Bool
     let action: () -> Void
     var body: some View {
@@ -247,7 +284,7 @@ private struct Pick: View {
             HStack(spacing: 12) {
                 VStack(alignment: .leading, spacing: 2) {
                     Text(title).font(.body.weight(.medium))
-                    Text(note).font(.footnote).foregroundStyle(FlightPalette.detail)
+                    if let note { Text(note).font(.footnote).foregroundStyle(FlightPalette.detail) }
                 }
                 .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
                 if chosen { Image(systemName: "checkmark").font(.body.weight(.semibold)).foregroundStyle(FlightPalette.sea) }

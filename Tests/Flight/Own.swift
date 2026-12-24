@@ -1,0 +1,153 @@
+import Foundation
+
+enum RouterVault { static func read() -> String? { nil } }
+
+/// The owner's own server: its address, what is sent there, what comes back, and
+/// when a sentence this iPhone heard is over.
+@main enum OwnChecks {
+    static func main() {
+        addresses()
+        requests()
+        replies()
+        turns()
+        print("Passed own addresses, requests, replies and sentences")
+    }
+
+    static func addresses() {
+        func base(_ typed: String) -> String { (try? OwnServer.read(typed))?.base.absoluteString ?? "none" }
+        for (typed, expected) in [
+            ("http://192.168.1.20:11434/v1", "http://192.168.1.20:11434/v1"),
+            ("192.168.1.20:11434", "http://192.168.1.20:11434/v1"),
+            (" 192.168.1.20:1234/v1/ ", "http://192.168.1.20:1234/v1"),
+            ("http://10.0.0.5:8000/v1/chat/completions", "http://10.0.0.5:8000/v1"),
+            ("mac-studio.local:8080", "http://mac-studio.local:8080/v1"),
+            ("nas:3000", "http://nas:3000/v1"),
+            ("100.101.102.103:11434", "http://100.101.102.103:11434/v1"),
+            ("http://[fd00::12]:8000", "http://[fd00::12]:8000/v1"),
+            ("API.Example.com", "https://api.example.com/v1"),
+            ("https://api.example.com", "https://api.example.com/v1"),
+            ("https://api.example.com/compatible-mode/v1/", "https://api.example.com/compatible-mode/v1"),
+            ("https://open.example.cn/api/paas/v4/chat/completions", "https://open.example.cn/api/paas/v4"),
+            ("https://api.example.com/v1/models", "https://api.example.com/v1"),
+            ("https：／／api。example。com／v1", "https://api.example.com/v1"),
+            ("http://１９２.168.1.20：11434", "http://192.168.1.20:11434/v1"),
+            ("https://192.168.1.20:8443/v1", "https://192.168.1.20:8443/v1"),
+        ] { precondition(base(typed) == expected, "\(typed) became \(base(typed))") }
+        func wrong(_ typed: String) -> OwnServer.Wrong? {
+            do { _ = try OwnServer.read(typed); return nil } catch { return error as? OwnServer.Wrong }
+        }
+        // Over the internet nothing goes out unencrypted, however it is written.
+        for open in ["http://api.example.com/v1", "http://8.8.8.8:8000", "http://172.32.0.1", "http://192.169.1.1", "http://100.128.0.1", "http://192.168.1.20.example.com", "http://10.0.0.1.nip.io", "http://[2001:db8::1]:80"] {
+            precondition(wrong(open) == .open, "\(open) \(String(describing: wrong(open)))")
+        }
+        for here in ["localhost:11434", "http://127.0.0.1:1234/v1", "http://[::1]:8000", "0.0.0.0:8000", "https://localhost/v1"] { precondition(wrong(here) == .thisPhone, here) }
+        for bad in ["", "   ", "http://", "ftp://192.168.1.2", "http://user:secret@192.168.1.2/v1", "https://api.example.com/v1?key=abc", "https://api.example.com/v1#x", "http://192.168.1.300", "http://192.168.1", "http://192.168.1.2:99999", "你好", "http://192.168.01.2", "http://3232235796", "http://0x0a000001.com/"] {
+            precondition(wrong(bad) != nil, "took \(bad): \(base(bad))")
+        }
+        precondition(wrong("10.7.0.1:8000") == .tunnel && wrong("http://192.168.1.300") == .unreadable)
+        let home = try! OwnServer.read("192.168.1.20:11434"), away = try! OwnServer.read("https://api.example.com")
+        precondition(home.near && !away.near && home.host == "192.168.1.20:11434" && away.host == "api.example.com")
+        precondition(home.address("chat/completions").absoluteString == "http://192.168.1.20:11434/v1/chat/completions")
+        // Another port, scheme or name is another server for the key.
+        precondition(Set(["192.168.1.20:11434", "192.168.1.20:1234", "https://192.168.1.20:11434", "192.168.1.21:11434"].map { try! OwnServer.read($0).origin }).count == 4)
+        precondition(OwnServer.key(" Bearer abc-123\n") == "abc-123" && OwnServer.key("") == "" && OwnServer.key("a\nb: c") == nil && OwnServer.key("钥匙") == nil)
+    }
+
+    static func requests() {
+        let server = try! OwnServer.read("192.168.1.20:11434")
+        var setup = RouterSetup(hands: .own("qwen/seer:32b", at: server), server: server)
+        precondition(setup.hands.name == "seer:32b" && !setup.hands.pixels && RouterModel.own("gpt-9", at: server).pixels && !RouterModel.own("gpt-oss:20b", at: server).pixels)
+        let messages: [[String: Any]] = [["role": "user", "content": "Open Maps"], ["role": "user", "content": [["type": "text", "text": "The screen now:"], ["type": "image_url", "image_url": ["url": "data:"]]] as [[String: Any]]]]
+        let body = setup.body(messages, hands: setup.fitted, folds: false)
+        precondition(Set(body.keys) == ["model", "stream", "temperature", "max_tokens", "tool_choice", "messages", "tools"], "\(body.keys)")
+        // One message for what was asked and the picture.
+        let sent = body["messages"] as! [[String: Any]]
+        precondition(sent.count == 2 && sent[0]["content"] is String && (sent[1]["content"] as? [[String: Any]])?.count == 3)
+        let request = try! setup.ask(body, key: "secret", within: 60)
+        precondition(request.url?.absoluteString == "http://192.168.1.20:11434/v1/chat/completions" && request.value(forHTTPHeaderField: "Authorization") == "Bearer secret" && request.value(forHTTPHeaderField: "X-Title") == nil)
+        precondition(setup.request("models", key: nil, within: 8).value(forHTTPHeaderField: "Authorization") == nil && setup.request("models", key: "", within: 8).value(forHTTPHeaderField: "Authorization") == nil)
+        // What it turns down is left out, one thing at a time.
+        precondition(server.after(400, "Unsupported parameter: 'max_tokens' is not supported with this model. Use 'max_completion_tokens' instead.")?.without == [.length])
+        precondition(server.after(401, "max_tokens") == nil && server.after(400, "image input isn’t supported") == nil)
+        let picky = server.after(400, "temperature does not support 0")!.after(422, "unknown field tool_choice")!.after(400, "max_tokens")!
+        precondition(picky.after(400, "max_tokens") == nil)
+        setup.server = picky
+        let least = setup.options(for: setup.hands)
+        precondition(least["temperature"] == nil && least["tool_choice"] == nil && least["max_tokens"] == nil && least["max_completion_tokens"] as? Int == 2048)
+        // Thinking is only mentioned once its owner did, and JSON adds the rest.
+        setup.tuning.thinking = .low
+        setup.tuning.json = #"{"chat_template_kwargs": {"enable_thinking": false}, "stream": false}"#
+        let own = setup.body([], hands: setup.hands, folds: false, think: true)
+        precondition(own["reasoning_effort"] as? String == "medium" && own["chat_template_kwargs"] != nil && own["stream"] as? Bool == true && own["reasoning"] == nil)
+        precondition(try! JSONDecoder().decode(RouterSetup.self, from: JSONEncoder().encode(setup)) == setup)
+    }
+
+    static func replies() {
+        func read(_ lines: [String]) -> (text: String, calls: [Int: (id: String, name: String, arguments: String)]) {
+            var reader = RouterReply(), text = "", calls = [Int: (id: String, name: String, arguments: String)]()
+            for line in lines {
+                guard let piece = try! reader.read(line) else { continue }
+                text += piece.text ?? ""
+                for call in piece.calls {
+                    var one = calls[call.index] ?? ("", "", "")
+                    if let id = call.id { one.id = id }
+                    if let name = call.name { one.name += name }
+                    one.arguments += call.arguments ?? ""
+                    calls[call.index] = one
+                }
+            }
+            return (text, calls)
+        }
+        func event(_ delta: String) -> String { #"data: {"choices":[{"delta":"# + delta + "}]}" }
+        // The usual form, in pieces.
+        let usual = read([": ping", "", event(#"{"role":"assistant","content":null}"#), event(#"{"tool_calls":[{"index":0,"id":"a","function":{"name":"tap","arguments":"{\"x\":"}}]}"#), event(#"{"tool_calls":[{"index":0,"function":{"arguments":"5}"}}]}"#), event(#"{"tool_calls":[{"index":1,"id":"b","function":{"name":"reply","arguments":"{}"}}]}"#), "data: [DONE]"])
+        precondition(usual.calls.count == 2 && usual.calls[0]!.arguments == #"{"x":5}"# && usual.calls[1]!.name == "reply" && usual.text.isEmpty)
+        // Without a space, without numbers, with an object for the arguments.
+        let bare = read([#"data:{"choices":[{"delta":{"tool_calls":[{"function":{"name":"tap","arguments":{"x":5}}}]}}]}"#, event(#"{"tool_calls":[{"function":{"name":"reply","arguments":"{\"text\":"}}]}"#), event(#"{"tool_calls":[{"function":{"arguments":"\"ok\"}"}}]}"#)])
+        precondition(bare.calls[0]!.arguments == #"{"x":5}"# && bare.calls[1]!.name == "reply" && bare.calls[1]!.arguments == #"{"text":"ok"}"#)
+        // All at once, from a server that doesn't stream.
+        precondition(read([#"{"choices":[{"message":{"content":"Hi","tool_calls":[{"id":"a","function":{"name":"tap","arguments":"{}"}}]}}]}"#]).calls[0]!.name == "tap")
+        var reader = RouterReply()
+        do { _ = try reader.read(#"data: {"error":{"message":"out of memory","code":"503"}}"#); preconditionFailure() } catch { precondition(error as? RouterReply.Broken == .init(status: 503, words: "out of memory")) }
+        precondition((try? reader.read(#"data: {"error":null,"choices":[{"delta":{"content":"ok"}}]}"#))??.text == "ok")
+        // Reasons, wherever they are.
+        for body in [#"{"error":{"message":"no such model"}}"#, #"{"error":"no such model"}"#, #"{"detail":[{"msg":"no such model"}]}"#, #"{"message":"no such model"}"#, #"[{"error":{"message":"no such model"}}]"#] {
+            precondition(OwnServer.reason(Data(body.utf8)) == "no such model", body)
+        }
+        precondition(OwnServer.reason(Data("<html>".utf8)).isEmpty)
+        precondition(OwnServer.models(Data(#"{"data":[{"id":"seer:7b"},{"id":"nomic-embed-text"},{"id":"alpha"},{"id":"whisper-1"}]}"#.utf8)) == ["alpha", "seer:7b"] && OwnServer.models(Data("<html>".utf8)).isEmpty)
+        precondition(RouterReply.spoken("<think>Hm.</think>\n好了。") == "好了。" && RouterReply.spoken("<think>Hm.") == "" && RouterReply.spoken("Hm.</think>Done.") == "Done." && RouterReply.spoken(" Done. ") == "Done.")
+    }
+
+    static func turns() {
+        // 打开微信, a breath, and done. Nobody waits longer than needed.
+        var turn = SpeechTurn()
+        precondition(turn.step(at: 1, loud: 0, sound: 0.5) == .wait)
+        precondition(turn.hear("打开", final: false, through: 1, at: 1) && !turn.hear("打开", final: false, through: 1.1, at: 1.1) && turn.hear("打开微信", final: false, through: 1.4, at: 1.5))
+        precondition(turn.step(at: 1.8, loud: 1.45, sound: 1.8) == .wait)
+        precondition(turn.step(at: 2.06, loud: 1.45, sound: 2) == .settle(through: 2) && turn.step(at: 2.1, loud: 1.45, sound: 2.1) == .wait)
+        // The last words come with the answer.
+        precondition(turn.hear("打开微信。", final: true, through: 1.9, at: 2.15))
+        turn.answered(at: 2.16)
+        precondition(turn.step(at: 2.2, loud: 1.45, sound: 2.2) == .wait && turn.step(at: 2.3, loud: 1.45, sound: 2.3) == .done("打开微信。"))
+        // What still arrives about it is old, and the next sentence begins empty.
+        precondition(!turn.hear("微信", final: true, through: 2, at: 2.4) && turn.words.isEmpty)
+        precondition(turn.hear("停", final: false, through: 3, at: 3) && turn.words == "停")
+        // An unfinished sentence gets more time.
+        var open = SpeechTurn()
+        _ = open.hear("打开微信给", final: false, through: 1, at: 1)
+        precondition(open.step(at: 1.9, loud: 1, sound: 1.9) == .wait && open.step(at: 2.25, loud: 1, sound: 2.2) == .settle(through: 2.2))
+        // Without an answer it goes on by itself. Several phrases are one sentence.
+        precondition(open.step(at: 3, loud: 1, sound: 3) == .wait && open.step(at: 3.8, loud: 1, sound: 3.8) == .done("打开微信给"))
+        var long = SpeechTurn()
+        _ = long.hear("打开地图，", final: true, through: 1, at: 1)
+        _ = long.hear("搜咖啡", final: false, through: 2, at: 2)
+        precondition(long.words == "打开地图，搜咖啡")
+        // Loud all the time: only the words can tell.
+        precondition(long.step(at: 3.5, loud: 3.5, sound: 3.5) == .wait && long.step(at: 3.85, loud: 3.85, sound: 3.8) == .settle(through: 3.8))
+        for (wanted, preferred, names) in [
+            (nil, ["zh-Hans-CN", "en-CN"], ["zh-Hans-CN", "zh-CN"]), ("zh", ["en-US", "zh-Hant-TW"], ["zh-Hant-TW", "zh-TW"]), ("en", ["zh-Hans-CN", "en-GB"], ["en-GB", "en-US"]),
+            ("zh", ["en-US"], ["zh", "zh-CN"]), (nil, [], ["en-US"]), (nil, ["yue-Hant-HK"], ["yue-Hant-HK", "yue-CN", "zh-HK"]), (nil, ["fr-CA"], ["fr-CA", "fr"]),
+        ] as [(String?, [String], [String])] { precondition(SpeechTurn.languages(wanted, preferred: preferred) == names, "\(names)") }
+    }
+}

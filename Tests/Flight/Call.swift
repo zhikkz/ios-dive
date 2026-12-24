@@ -66,12 +66,13 @@ import Foundation
         SpeechCue.warm()
         let start = LinkBox.clock
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
-                                                    stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes]
+                                                    stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
+                                                    ownServer, ownLearns, ownAway, ownSilent, ownRefuses]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
         precondition(LinkBox.clock - start < 40)
-        print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, bad hearing, answers in one breath, dropped lines, instant steps and languages")
+        print("Passed \(scenes.count) calls: Chinese typing, pasting that asks, stop words, hums, asides, circles, lulls, echoes, talking over the voice, questions, bad hearing, answers in one breath, dropped lines, instant steps, languages and servers of one's own")
     }
 
     /// 打开微信… opens it while the owner is still talking, and Chinese is pasted before Return.
@@ -87,6 +88,74 @@ import Foundation
         scene.check("order", scene.gestures == [.open("微信"), .tap(0.5, 0.9), .paste("我到了"), .enter])
         scene.check("knows it is open", scene.desk.request(0).contains("already opened 微信"))
         scene.check("two requests", scene.desk.turns == 2)
+        scene.end()
+    }
+    private static func own(_ name: String, _ address: String = "192.168.1.20:11434") -> Scene {
+        Scene(name) { setup in
+            let server = try! OwnServer.read(address)
+            setup = RouterSetup(hands: .own("seer", at: server), server: server)
+        }
+    }
+    /// A model at home gets each request once, however long it takes, and nobody else gets any.
+    static func ownServer() async {
+        let scene = own("ownServer")
+        scene.shows = { if case .open = $0 { Scene.screen(1) } else { nil } }
+        scene.desk.answer = { turn, _ in turn == 0 ? [.step("open_app", #"{"name":"地图"}"#)] : [.say("<think>Hm.</think>打开了。")] }
+        scene.desk.delay = 2.6
+        await scene.start()
+        scene.desk.hear("帮我看看地图里有什么", final: true)
+        await scene.until("the answer", 12) { scene.said == ["打开了。"] }
+        scene.check("once each", scene.desk.asked.count == 2 && scene.gestures == [.open("地图")])
+        scene.check("only what every server knows", scene.desk.asked.allSatisfy { Set($0.keys) == ["model", "stream", "temperature", "max_tokens", "tool_choice", "messages", "tools"] })
+        // It says hello first, and the model loads and reads the manual before the first sentence.
+        scene.check("its own address", !scene.desk.others.isEmpty && scene.desk.others.allSatisfy { $0.url.absoluteString.hasPrefix("http://192.168.1.20:11434/v1/") })
+        scene.check("warm", scene.desk.others.contains { $0.url.absoluteString.hasSuffix("/chat/completions") } && scene.call.spent == 0)
+        scene.end()
+    }
+    /// A setting it doesn't know is left out from then on.
+    static func ownLearns() async {
+        let scene = own("ownLearns", "https://api.example.com")
+        scene.desk.answer = { turn, _ in turn == 0 ? [.refuse(400, "Unsupported parameter: 'max_tokens'. Use 'max_completion_tokens' instead.")] : [.say("好。")] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the answer") { scene.said == ["好。"] }
+        scene.check("the new name", scene.desk.asked.count == 2 && scene.desk.asked[1]["max_tokens"] == nil && scene.desk.asked[1]["max_completion_tokens"] != nil)
+        scene.check("no test request that costs money", scene.desk.others.allSatisfy { $0.httpMethod == "GET" })
+        scene.end()
+    }
+    /// Nobody is there: the call says so before it starts.
+    static func ownAway() async {
+        let scene = own("ownAway")
+        scene.desk.away = true
+        let ears = PhoneCapture()
+        do { RouterVault.next = "ownAway"; try await scene.call.connect(account: GlideAccount(), capture: ears, earlier: nil); scene.check("ends", false) } catch {
+            let fault = error as? FlightFault
+            scene.check("\(error)", fault?.code == 77 && fault?.message.contains("192.168.1.20:11434") == true && fault?.trace?.contains("192") == false && fault?.title.contains("192") == false)
+        }
+        scene.call.close()
+    }
+    /// It stops answering during a call. Nobody waits for that nine times.
+    static func ownSilent() async {
+        let scene = own("ownSilent")
+        var fault: FlightFault?
+        scene.call.onError = { fault = $0 }
+        scene.desk.answer = { _, _ in [.hang] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the end") { fault != nil }
+        scene.check("twice", scene.desk.asked.count == 2 && fault?.code == 77 && !scene.call.mayRejoin)
+        scene.end()
+    }
+    /// It says no, and why.
+    static func ownRefuses() async {
+        let scene = own("ownRefuses")
+        var fault: FlightFault?
+        scene.call.onError = { fault = $0 }
+        scene.desk.answer = { _, _ in [.refuse(404, "model 'seer' not found")] }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the end") { fault != nil }
+        scene.check("at once", scene.desk.asked.count == 1 && fault?.code == 78 && fault?.message.contains("model 'seer' not found") == true && fault?.trace == "HTTP 404")
         scene.end()
     }
     /// iOS asks before it pastes. Return must not answer that.

@@ -58,7 +58,7 @@ A change on screen is sent at once and repeated three times within about half a 
 
 ### Your own mix
 
-Settings → Your AI switches between Skydive and a mix the owner puts together. `FlightLive` owns the phone in both cases and only talks to a `PhoneCall`, so every check on input stays the same. `PhoneSession` is Skydive. `RouterCall` is the mix, paid from the owner's OpenRouter account:
+Settings → Your AI switches between a model of the owner's own, a mix on OpenRouter and Skydive. `FlightLive` owns the phone in every case and only talks to a `PhoneCall`, so every check on input stays the same. `PhoneSession` is Skydive. `RouterCall` is the other two. On OpenRouter it is paid from the owner's account:
 
 - **Listening.** `RouterEars` streams the shared microphone to ElevenLabs Scribe for the whole call. Scribe v3 also says how likely it is that a sentence is over, so a request can start before the pause is certain. No step is sent until the sentence is.
 - **Acting.** A vision model gets the history in words and one picture of the screen, and answers with steps. `PhoneMove` turns them into gestures or refuses them. The next picture goes out as soon as the screen reacts. If it changes again before an answer, that request is dropped and a new one is sent, once.
@@ -68,7 +68,17 @@ A tap is refused if that part of the screen changed since the picture. Replies a
 
 Under Advanced the owner can name any OpenRouter model and change what is sent with it: thinking, picture size, temperature, more instructions and extra JSON. `RouterSetup.options` puts their settings over ours, but `messages`, `tools` and `stream` stay the app's. A model answers with positions in pixels or in thousandths, which can't be told from its name, so `RouterProbe` asks for one tap on a drawn keypad through the same request as a call. If the tap is right only when read the other way, it switches that setting.
 
-Setup offers both accounts. Connect ChatGPT comes first, and Use OpenRouter instead opens `RouterPage`, which signs in through OpenRouter or takes a key its owner copied, once OpenRouter accepts it.
+Setup begins with a model of the owner's own. Use something else offers `RouterPage`, which signs in through OpenRouter or takes a key its owner copied, once OpenRouter accepts it, and ChatGPT.
+
+### A server of the owner's own
+
+`OwnServer` reads the address its owner typed. It adds what is missing, removes `/chat/completions`, and refuses plain http outside the owner's network, this phone itself and the address of the local tunnel. `app.yml` has the same private ranges as exceptions for App Transport Security, so iOS refuses the rest too. `Tests/Flight/Network.sh` tries both in a simulator. Redirects aren't followed, and `OwnVault` keeps each key under the server it was typed for, so no other one gets it.
+
+- **Listening.** `PhoneEars` gives the shared microphone to the recognizer of iOS, on the phone. It reports words but not the end of a sentence, so `SpeechTurn` decides that from rest, quiet and unfinished phrases.
+- **Asking.** Only settings every server knows are sent. If one is turned down by name, it is worded differently or left out, for good. A request is never sent twice to save time, because a computer at home would work on both.
+- **Waiting.** A near server first gets the manual without a picture, so the model is loaded and has read it before the first sentence. Before a call greets its owner, it checks that something answers. A server that stays silent twice ends the call.
+
+Its address, its name for the model and its own words are shown to its owner, but stay out of the report.
 
 ### Two screens
 

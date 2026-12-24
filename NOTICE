@@ -8,7 +8,7 @@ It starts from revision cc89a8851815d5796a50597d4c095ae4984865ec. The first
 commit of this repository holds those files unchanged, without the website.
 Files changed since then say so at the top, or are listed by
 git diff 1a3f1e3. The changes add Chinese, pasted text, other names for apps,
-finer gestures and a new loop for calls through OpenRouter. The name, the
+finer gestures, a new loop for calls and servers of the owner's own. The name, the
 icon and the identifiers are this project's own.
 
 The ideas for the loop come from MiniSkydive by MiG-NJU (Apache License,
