@@ -13,6 +13,8 @@ iOS Dive runs on the iPhone itself, without a computer in between. It is a modif
 
 **Your own model.** No particular service to sign up for. Enter an address, online or on your own network, and your iPhone turns your voice into words itself. This is what the app starts with. [How to connect it](Docs/OwnModel.md)
 
+**Agents in the cloud (MCP).** Run a small server of your own, and agents that speak MCP, such as Claude, can see and use this iPhone. Each needs a token and your yes on the phone, and only acts during a session you start. Phone and server prove every message to each other. [How to set it up](Docs/MCP.md)
+
 **Smoother.** Except for gestures and scrolling, these apply to **your own model** and to **OpenRouter**, since Skydive decides its own pace.
 
 - **Stop means stop.** The first sound of “stop”, “wait” or 停 ends the work at once, without a model. If it turns out to be 停车场在哪 (where is the car park), it is a new request.
@@ -35,7 +37,7 @@ With a free Apple account, use [the copy without its own VPN](Docs/FreeAccount.m
 
 1. On trusted Wi-Fi tap **Pair this iPhone**, allow Local Network and approve iOS Dive in Settings → Privacy & Security → Developer Mode. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
 2. Tap **Check connection** and approve the temporary VPN. If iOS needs Apple's control files, the app downloads 20.5 MB and sends Apple device details to approve them. Try **Test one tap** before signing in.
-3. Tap **Add your own model** (recommended). Enter its address, a key if it needs one and its name, such as `http://192.168.1.20:11434/v1`, and tap **Test and save**. The server has to speak OpenAI's chat format, and the model has to see pictures and use tools. [More about it](Docs/OwnModel.md) **Use something else** offers two other ways: OpenRouter, where you pick models from a list and pay for what you use, and Skydive by OpenAI, which needs a ChatGPT account with access. Skydive is unofficial and experimental here, and the sign-in may appear as Codex.
+3. Tap **Add your own model** (recommended). Enter its address, a key if it needs one and its name, such as `http://192.168.1.20:11434/v1`, and tap **Test and save**. The server has to speak OpenAI's chat format, and the model has to see pictures and use tools. [More about it](Docs/OwnModel.md) **Use something else** offers three other ways: a [cloud agent](Docs/MCP.md) through your own server, OpenRouter, where you pick models from a list and pay for what you use, and Skydive by OpenAI, which needs a ChatGPT account with access. Skydive is unofficial and experimental here, and the sign-in may appear as Codex.
 4. Start a call and choose **Share Entire Screen**. Say “Open Calculator and multiply 47 by 29.”
 5. Say “stop” at any time. To end the call, say goodbye, stop sharing, or return to the app and tap the stop button. Opening the app alone doesn’t end it.
 

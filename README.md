@@ -27,6 +27,10 @@ iOS Dive 直接运行在 iPhone 上，不需要电脑中转。它基于 PallavAg
 
 不用注册指定的服务，填一个地址就行，网上的或局域网里的模型都可以。声音由 iPhone 自己转成文字。这是默认的方式。[怎样连接](Docs/zh-Hans/OwnModel.md)
 
+### 可以让云端 agent 操作（MCP）
+
+自己运行一台小服务器，Claude 等支持 MCP 的 agent 就能看到屏幕并操作这台 iPhone。每个 agent 都要有令牌，第一次还要你在手机上同意，而且只能在你开始的会话里操作。手机和服务器之间的每条消息都双向验证。[怎样设置](Docs/zh-Hans/MCP.md)
+
 ### 更丝滑
 
 以下思路大多来自 MiniSkydive，在 iPhone 上重新实现。除了手势和滚动，它们都用在**自己的模型**和 **OpenRouter** 里，因为 Skydive 自己掌握听和想的节奏。
@@ -57,6 +61,7 @@ iOS Dive 直接运行在 iPhone 上，不需要电脑中转。它基于 PallavAg
    - 也可以轻点**使用其他方式**：
      - **Skydive**：使用 OpenAI 的 Skydive，需要账户有 Skydive 权限。这是非官方的实验性接入，登录页可能显示为 Codex。
      - **OpenRouter**：从列表里选择听写和操作用的模型，按用量付费。
+     - **云端 agent（MCP）**：不用说话，由连接到你自己服务器的 agent 来操作。[怎样设置](Docs/zh-Hans/MCP.md)
 4. 开始通话，选择**共享整个屏幕**。然后说“打开计算器，算 47 乘以 29”。
 5. 随时说“停”让它停手。结束通话可以说“挂断电话”、停止屏幕共享，或回到 App 轻点停止按钮。只是打开 App 不会结束通话。
 

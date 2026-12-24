@@ -18,7 +18,8 @@ iOS Dive is an independent open-source app. You build it yourself, or sign the c
 - **With your own model**, your iPhone turns your voice into words itself. The sound isn't sent anywhere. Pictures of your screen, your words and the steps taken go to the address you entered, and nowhere else. If you talk, a request can go out just before you finish the sentence. What happens there is up to whoever runs that server. An address that begins with `http://` isn't encrypted, so others on the same network may be able to read it. The app only allows that on your own network. iOS may download your spoken language from Apple.
 - **With Skydive**, OpenAI receives the shared screen, your voice and what you write. The sign-in is unofficial and may appear as Codex.
 - **With OpenRouter**, your voice goes to ElevenLabs. Pictures of your screen, your words and the steps taken go to the company that runs the model you picked, while it works on a request. If you talk, a request can go out just before you finish the sentence. All of it passes through OpenRouter. The app asks for model services that don't keep data, unless you change that under Advanced. That doesn't cover speech.
-- iOS Dive has no relay in between. For the last two, the privacy policies of [OpenAI](https://openai.com/policies/privacy-policy/), [OpenRouter](https://openrouter.ai/privacy) and [ElevenLabs](https://elevenlabs.io/privacy-policy) apply.
+- **With a cloud agent (MCP),** pictures of the screen and the result of each step go through the server you run yourself to the agents you allowed on the phone, and so does what you write in the app. A picture is only sent when an agent asks for a step. What the microphone hears is thrown away on the phone. The server keeps no pictures, only who did what kind of step and when. What an agent’s provider does with what it gets is up to them. [How it is kept safe](MCP.md#how-it-is-kept-safe)
+- iOS Dive has no relay in between. For Skydive and OpenRouter, the privacy policies of [OpenAI](https://openai.com/policies/privacy-policy/), [OpenRouter](https://openrouter.ai/privacy) and [ElevenLabs](https://elevenlabs.io/privacy-policy) apply.
 
 ## Clipboard
 
@@ -28,6 +29,6 @@ Text your keyboard layout can't type, such as Chinese, is pasted. **That replace
 
 Reports hold connection states, times and counts. They leave out recordings, screenshots, typed text and names of people or apps. They leave the phone only if you send them. Notification previews can show answers on the Lock Screen. Change that in iPhone Settings.
 
-To remove everything, open Settings in the app. Under **Account and privacy** tap **Remove pairing**, which also deletes the local VPN. Then tap **Remove address and key**, or **Sign out** with OpenRouter and ChatGPT. This covers the AI in use, so choose each one you ever connected under **Your AI** and repeat it. Then revoke trust under Developer Mode and delete the app. Deleting the app alone can leave keys in the Keychain.
+To remove everything, open Settings in the app. Under **Account and privacy** tap **Remove pairing**, which also deletes the local VPN. Then tap **Remove address and key**, **Sign out** with OpenRouter and ChatGPT, or **Unpair from your server** with a cloud agent. This covers the AI in use, so choose each one you ever connected under **Your AI** and repeat it. Then revoke trust under Developer Mode and delete the app. Deleting the app alone can leave keys in the Keychain.
 
 Questions: [open an issue](https://github.com/zhikkz/ios-dive/issues/new), without private details.

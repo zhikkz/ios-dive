@@ -41,7 +41,7 @@ struct AgentForm: View {
         } else {
             PairServer(save: { next, key in
                 let trouble = save(next, key)
-                if trouble == nil { server = next; renewing = false }
+                if trouble == nil { server = AgentServer.saved; renewing = false }
                 return trouble
             })
             if server != nil { Button("Keep the current one") { renewing = false }.buttonStyle(FlightTextButton()).frame(maxWidth: .infinity) }

@@ -26,3 +26,9 @@ for each in "${running[@]}"; do wait "$each" || failed=1; done
 if grep -A2 'didReceive response' iOS/App/SessionNotices.swift | grep -q async; then
     echo 'Answer notification taps with a completion handler on the main thread' >&2; exit 1
 fi
+# iOS writes "Automation Running" over the screen while a test runner of Xcode
+# drives the phone, and shows a sign while its screen is mirrored. We do neither.
+if grep -rlE 'testmanagerd|xctrunner|import XCTest' iOS/App iOS/Native iOS/Vendor --include='*.swift' --include='*.rs' --include='*.m' --include='*.h' | grep .; then
+    echo 'Control the phone without the test runner of Xcode' >&2; exit 1
+fi
+grep -q 'rr_device_bare_inputs(device,true)' iOS/App/FlightModel.swift || { echo 'Send inputs without a screen stream' >&2; exit 1; }

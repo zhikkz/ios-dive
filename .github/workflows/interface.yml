@@ -30,7 +30,7 @@ jobs:
           xcrun simctl bootstatus "$sim" > /dev/null
           bash Tests/Flight/Network.sh "$sim"
           FLIGHT_SIM_ID="$sim" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
-            bash Tests/Flight/run.sh --preview guest paired prepare connect own ai ready listening asking reply fault-24 fault-31 fault-77 report
+            bash Tests/Flight/run.sh --preview guest paired prepare connect own ai agent ready listening asking reply fault-24 fault-31 fault-77 report
           xcrun simctl shutdown "$sim"
       - if: always()
         uses: actions/upload-artifact@v4
@@ -66,7 +66,7 @@ jobs:
         run: |
           read -r device runtime < <(bash Tests/Flight/simulator.sh)
           export FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime"
-          FLIGHT_ONLY='testOwnModel testGuestPairingAndAccountEntry testChoosingYourAI' bash Tests/Flight/run.sh
+          FLIGHT_ONLY='testOwnModel testGuestPairingAndAccountEntry testChoosingYourAI testPairingAnAgentServer' bash Tests/Flight/run.sh
       - if: failure()
         uses: actions/upload-artifact@v4
         with:

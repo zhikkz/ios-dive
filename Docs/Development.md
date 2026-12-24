@@ -35,6 +35,10 @@ Chinese follows Apple's own wording: 轻点, 设置, 通话, 配对, 你.
 
 `RouterCall` is the loop for an own mix. What a short phrase means is in `SpeechCue.swift`, which has no state and is easy to extend. Add a phrase together with one that must not match, in `Tests/Flight/Cues.swift` or `Moves.swift`. Anything with timing belongs in `Tests/Flight/Call.swift`, which runs the real class against a made-up model, recognizer and phone. See [Smoothness](Smoothness.md).
 
+## Changing the MCP mode
+
+`Tools/mcp/tools.mjs` describes the steps to agents, and `PhoneMove` reads them. A new one needs both, and its name in `AgentCall`. `Tests/MCP/server.test.mjs` sends real requests to the server with a made-up phone. `Tests/Flight/Agent.sh` builds the phone’s real session, and `Tests/MCP/phone.mjs` plays agents and the owner against it. Both need Node 18. A change to the proofs needs a new number in each of their names, in both halves.
+
 ## Checks
 
 - `make linux` runs the plain logic without a Mac: input policy, whole calls, stop words, loops, notices, receipts, startup, the route and the translations. It takes about a minute and needs Swift 6.2 or later and Python 3.

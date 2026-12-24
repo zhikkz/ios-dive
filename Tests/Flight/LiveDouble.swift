@@ -29,6 +29,8 @@ struct SelfCheckView: View {
             NavigationStack {
                 FlightView(model: model).navigationTitle("Test one tap").navigationBarTitleDisplayMode(.inline)
             }.task { try? await Task.sleep(for: .milliseconds(500)); model.test() }
+        } else if kind == 5 {
+            Color.white.sheet(isPresented: .constant(true)) { AgentPage(save: { _, _ in nil }) {} }
         } else if kind == 3 || kind == 4 {
             Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect, pairServer: live.connect) {} }
         } else {
@@ -41,7 +43,7 @@ enum SelfCheck {
     static var requested: Int? {
         let args = ProcessInfo.processInfo.arguments
         return args.contains("--test-open-tap") ? 1 : args.contains("--test-open-report") ? 2
-            : args.contains("--test-open-own") ? 3 : args.contains("--test-open-ai") ? 4 : nil
+            : args.contains("--test-open-own") ? 3 : args.contains("--test-open-ai") ? 4 : args.contains("--test-open-agent") ? 5 : nil
     }
 }
 
@@ -50,7 +52,17 @@ enum RouterVault { static func read() -> String? { nil } }
 extension AgentServer {
     static var saved: Self?
     static var ready: Bool { saved != nil }
-    static func line(_ base: URL) -> AgentLink.Send { { _, _, _ in throw URLError(.notConnectedToInternet) } }
+    /// The other half of the pairing, for the one code the test types.
+    static func line(_ base: URL) -> AgentLink.Send {
+        { _, _, body in
+            let asked = (try? JSONSerialization.jsonObject(with: body)) as? [String: Any] ?? [:], code = Data("ABCDEFGHJKMNPQRSTVWXYZ012".utf8)
+            func proof(_ lines: String...) -> String { AgentProof.make(code, Data(lines.joined(separator: "\n").utf8)).base64EncodedString() }
+            guard let to = asked["to"] as? String, let name = asked["name"] as? String, let nonce = asked["nonce"] as? String,
+                  proof("ios-dive pair 1", to, name, nonce) == asked["proof"] as? String else { return .init(status: 403, proof: nil, body: Data()) }
+            let mine = Data(repeating: 7, count: 32).base64EncodedString()
+            return .init(status: 200, proof: nil, body: try JSONSerialization.data(withJSONObject: ["id": "phone123", "nonce": mine, "proof": proof("ios-dive paired 1", to, "phone123", nonce, mine)]))
+        }
+    }
 }
 enum OwnVault { static func read(_ server: OwnServer) -> String? { nil } }
 enum PhoneSpeech { @discardableResult static func ready(_ language: String?) async throws -> Bool { true } }
@@ -68,7 +80,14 @@ enum RouterProbe {
     /// The signed-in states have a model of their own.
     func use(_ next: Brain) { brain = next; signedIn = next == .own ? RouterSetup.own != nil : next == .agent ? AgentServer.ready : ProcessInfo.processInfo.arguments.contains("--test-signed-in") }
     func connect(_ setup: RouterSetup, key: String?) -> String? { RouterSetup.own = setup; brain = .own; signedIn = true; return nil }
-    func connect(_ server: AgentServer, key: Data) -> String? { AgentServer.saved = server; brain = .agent; signedIn = true; return nil }
+    func connect(_ server: AgentServer, key: Data) -> String? {
+        AgentServer.saved = server
+        // As if a session had been there already.
+        AgentServer.saved?.allowed["claude12"] = .init(name: "Claude", acts: true)
+        brain = .agent
+        signedIn = true
+        return nil
+    }
     func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false

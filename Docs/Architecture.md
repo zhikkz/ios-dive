@@ -80,6 +80,17 @@ Setup begins with a model of the owner's own. Use something else offers `RouterP
 
 Its address, its name for the model and its own words are shown to its owner, but stay out of the report.
 
+### Agents over MCP
+
+With `Brain.agent` the loop runs elsewhere. `Tools/mcp` is a server its owner runs, in plain Node. An agent calls its tools over MCP, and the phone fetches one step at a time from it.
+
+- **The line.** `AgentLink` pairs once with a code and keeps the key that comes of it in `AgentVault`. The phone polls `/phone/next` and hands in the last result with the same request, so nothing ever connects to the phone. `proof.mjs` and `AgentLink.swift` are the two halves of the proofs. Every one names the server’s address, the phone and the session, so none fits anywhere else. The server repeats a step until it has the result. The phone does each step once and repeats the result.
+- **The session.** `AgentCall` is another `PhoneCall`, so `FlightLive` checks every input as before. It shares `PhoneSteps` with `RouterCall`: taps on a part of the screen that changed are refused, and the next picture waits until the screen rests. Pictures are only taken while another app is in front.
+- **Who may.** The server knows a token by its hash and names its agent to the phone. The phone asks its owner about each new one, remembers a yes by the token’s number, and holds agents that may only look to that by itself. `ask_owner` uses the same question as `confirm`.
+- **MCP.** `server.mjs` answers the revision 2026-07-28, which has no handshake, and the ones from 2025 that begin with `initialize`. It keeps no MCP session. Signing in with OAuth isn’t there yet.
+
+Sharing the screen needs the microphone. `QuietVoice` counts the sound, so a missing microphone is still noticed, and drops it. A session ends after ten minutes without a step, not two, because an agent may be busy elsewhere.
+
 ### Two screens
 
 An iPhone Duo has an outer and an inner screen, each with its own touch panel. Only one is lit. The panel keeps its own frame when the picture turns, so an open phone held sideways has a picture a quarter turn from its panel.

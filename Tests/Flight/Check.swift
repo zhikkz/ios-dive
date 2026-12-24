@@ -229,6 +229,40 @@ import XCTest
         visible(app, "Your own mix with Claude Opus 5.6")
         capture(app, "ai-settings")
     }
+    /// A server for agents is paired with an address and a code, and only over https.
+    func testPairingAnAgentServer() {
+        let app = open("--test-paired")
+        defer { app.terminate() }
+        button(app, "flight.connect.other").tap()
+        button(app, "Cloud agent (MCP)").tap()
+        let address = app.textFields["agent.address"].firstMatch
+        XCTAssertTrue(address.waitForExistence(timeout: 5))
+        write(app, address, "http://192.168.1.20:8787")
+        button(app, "agent.pair").tap()
+        visible(app, "Use an https address. Anything else could be read and changed on the way.")
+        write(app, address, "phone.example.com")
+        visible(app, "This iPhone only talks to https://phone.example.com")
+        let code = app.textFields["agent.code"].firstMatch
+        write(app, code, "ABCDE")
+        button(app, "agent.pair").tap()
+        visible(app, "The code has 25 letters and digits. Copy it again.")
+        capture(app, "agent-pairing")
+        write(app, code, "00000-00000-00000-00000-00000")
+        button(app, "agent.pair").tap()
+        visible(app, "The server didn’t accept this code. Codes work once and for a few minutes. Make a new one, and enter the address exactly as the server shows it.")
+        write(app, code, "ABCDE-FGHJK-MNPQR-STVWX-YZ012")
+        button(app, "agent.pair").tap()
+        visible(app, "Agents you allowed")
+        capture(app, "agent-paired")
+        button(app, "Remove Claude").tap()
+        visible(app, "None yet. A new agent asks you here during a session.")
+        button(app, "agent.done").tap()
+        button(app, "flight.finish").tap()
+        button(app, "flight.start")
+        button(app, "flight.settings").tap()
+        visible(app, "Cloud agent through phone.example.com")
+        capture(app, "agent-settings")
+    }
     func testForegroundTouch() {
         let app = open("--test-paired")
         defer { app.terminate() }

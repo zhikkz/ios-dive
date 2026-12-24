@@ -62,6 +62,17 @@ A report has fixed words and numbers only. It never contains names, addresses, a
 
 Send it with [a new issue](https://github.com/zhikkz/ios-dive/issues/new). Say what you were doing and whether a restart helped.
 
+## Text about debugging or automation on the screen
+
+iOS Dive doesn’t cause any. iOS shows “Automation Running” while a user interface test of Xcode runs. Some tools control a phone that way, but iOS Dive doesn’t. It also opens no channel for mirroring the screen, so it leaves no sign in the Dynamic Island that a computer is watching, as some tools do.
+
+If you still see one:
+
+1. If Xcode started the app, stop it there and open the app from the Home Screen. The [package to install](FreeAccount.md) doesn’t involve Xcode at all.
+2. If another tool has controlled this iPhone, its test runner may still be running. A restart of the iPhone ends it.
+
+iOS’s own signs for sharing the screen and using the microphone stay for the whole call. They are there for you, and no app can remove them.
+
 ## Pairing
 
 ### MD-10

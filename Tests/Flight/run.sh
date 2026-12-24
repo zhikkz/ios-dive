@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report|own|ai) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report|own|ai|agent) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -141,6 +141,7 @@ if [[ "$mode" == preview ]]; then
             connect) args+=(--test-paired) ;;
             tap-fault) args=(--test-paired --test-tap-fault --test-open-tap) ;;
             own) args=(--test-paired --test-open-own) ;;
+            agent) args=(--test-paired --test-open-agent) ;;
             ai) args=(--test-paired --test-signed-in --test-open-ai) ;;
             report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
             *) args+=(--test-paired --test-signed-in) ;;

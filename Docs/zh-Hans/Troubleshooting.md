@@ -72,6 +72,19 @@ iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的
 
 你可以[新建一个 issue](https://github.com/zhikkz/ios-dive/issues/new)来发送报告。请说明你当时在做什么，以及重启有没有帮助。
 
+<a id="debug-text"></a>
+
+## 屏幕上有调试或自动化的文字
+
+iOS Dive 不会带来这样的文字。“自动化正在运行”（Automation Running）是 iOS 在 Xcode 的界面测试运行时显示的，一些控制手机的工具靠它工作，iOS Dive 不用。它也不打开投屏通道，所以不会像有些工具那样，在灵动岛留下电脑正在查看的标志。
+
+如果还是看到了：
+
+1. 如果 App 是从 Xcode 直接运行的，请在 Xcode 里停止，再从主屏幕打开。用[安装包](FreeAccount.md)安装就完全不经过 Xcode。
+2. 如果这台 iPhone 上用过其他控制工具，它们的测试程序可能还在运行。重启 iPhone 就会结束。
+
+iOS 自己的屏幕共享和麦克风标志在通话期间会一直显示。那是给你的提醒，任何 App 都不能去掉。
+
 <a id="pairing"></a>
 
 ## 配对

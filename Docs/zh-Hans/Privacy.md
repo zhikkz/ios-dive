@@ -18,7 +18,8 @@ iOS Dive 是独立的开源 App，由你自己构建，或由你自己签名本�
 - **使用自己的模型时**，由 iPhone 自己把你说的话转成文字，声音不会发送到任何地方。屏幕截图、你说的话和执行过的步骤只会发送到你填写的地址。你话快说完时，请求可能会提前发出。到了那里之后怎么处理，由运行那台服务器的人决定。以 `http://` 开头的地址不加密，同一个网络里的其他人可能看得到，App 只允许在局域网里这样用。iOS 可能会从 Apple 下载你说的语言。
 - **使用 Skydive 时**，OpenAI 会收到共享的屏幕、你的声音和你写下的回复。登录方式是非官方的，可能显示为 Codex。
 - **使用 OpenRouter 时**，你的声音会发送给 ElevenLabs。处理请求期间，屏幕截图、你说的话和执行过的步骤会发送给你所选模型的提供商。你话快说完时，请求可能会提前发出。这些内容都经过 OpenRouter。App 会要求只使用不保留数据的模型服务，除非你在“高级”中更改。这个要求不包括语音识别。
-- iOS Dive 没有中转服务器。后两种方式分别适用 [OpenAI](https://openai.com/policies/privacy-policy/)、[OpenRouter](https://openrouter.ai/privacy) 和 [ElevenLabs](https://elevenlabs.io/privacy-policy) 的隐私政策。
+- **使用云端 agent（MCP）时**，屏幕截图和每一步的结果会经过你自己运行的服务器，发送给你在手机上允许的 agent，你写下的回复也是。只有 agent 要求时才会发送截图。麦克风的声音在手机上就被丢弃。服务器不保存截图，只记录谁在什么时候做了哪一类操作。agent 的提供商怎么处理收到的内容，由它决定。[怎样保证安全](MCP.md#怎样保证安全)
+- iOS Dive 没有中转服务器。Skydive 和 OpenRouter 分别适用 [OpenAI](https://openai.com/policies/privacy-policy/)、[OpenRouter](https://openrouter.ai/privacy) 和 [ElevenLabs](https://elevenlabs.io/privacy-policy) 的隐私政策。
 
 ## 剪贴板
 
@@ -28,6 +29,6 @@ iOS Dive 是独立的开源 App，由你自己构建，或由你自己签名本�
 
 报告只记录连接状态、时间和次数，不包含录音、截图、输入的文字、人名或 App 名称。只有你主动发送时，它才会离开手机。通知预览可能会在锁定屏幕上显示回答，可以在 iPhone 的“设置”中更改。
 
-要清除所有内容，请在 App 的“设置 → 账户与隐私”中轻点**移除配对**（会同时删除本地 VPN），再轻点**移除地址和密钥**（使用 OpenRouter 或 ChatGPT 时是**退出登录**）。它只清除当前使用的 AI，所以连接过几种，就在“你的 AI”里逐一选中并清除。然后在“开发者模式”中撤销信任，最后删除 App。只删除 App 的话，密钥可能会留在钥匙串里。
+要清除所有内容，请在 App 的“设置 → 账户与隐私”中轻点**移除配对**（会同时删除本地 VPN），再轻点**移除地址和密钥**（使用 OpenRouter 或 ChatGPT 时是**退出登录**，使用云端 agent 时是**与服务器解除配对**）。它只清除当前使用的 AI，所以连接过几种，就在“你的 AI”里逐一选中并清除。然后在“开发者模式”中撤销信任，最后删除 App。只删除 App 的话，密钥可能会留在钥匙串里。
 
 有疑问请[新建 issue](https://github.com/zhikkz/ios-dive/issues/new)，不要写入私人信息。

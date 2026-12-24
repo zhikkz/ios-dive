@@ -11,6 +11,7 @@
 | 检查 / Check | 内容 / What it covers |
 |---|---|
 | Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、42 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 42 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
+| Logic and translations: MCP | 真实的服务器收到真实的请求：没有令牌、令牌过期或撤销、伪造、重放和改动过的消息都被拒绝，新旧两代 MCP 都能用。再由 `AgentCall` 真实的会话代码配对、连接、执行 12 段场景，只有屏幕和手指是假的。另外手动用官方的 MCP 客户端库（TypeScript SDK 1.32.3 和 client 2.6.0）连过，两代协议都正常 / The real server with real requests: missing, expired and revoked tokens, forged, repeated and changed messages are refused, and both generations of MCP work. Then the real session of `AgentCall` pairs, connects and plays 12 scenes. Only the screen and the finger are made up. The official client libraries (TypeScript SDK 1.32.3 and client 2.6.0) were also connected by hand, and both generations worked |
 | Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
 | Mac: Apple frameworks | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
 | 合并前 / Before merging: Local network | 模拟器里的小程序带着同样的设置，用 `http://` 能连上局域网地址，连不上其他网站 / A small program with the same settings reaches an address in the network over plain http, and no website |
@@ -35,6 +36,7 @@ Scrolling, long presses and staying in the app come from Mobile Dive 1.0 (31), w
 
 - **真机上的一切 / Anything on a phone.** 配对、VPN、录屏、手势是否更顺、滑动后是否还有惯性、返回手势是否每次都生效。
 - **真实通话 / Live calls.** 自己的模型、OpenRouter 和 Skydive 都没有接通过。中文识别的延迟和断句、各个模型的中文表现、费用都没有测量。
+- **云端 agent / A real agent in the cloud.** Claude 等 agent 没有通过公网连接过，只在同一台机器上测过。/ No agent has connected over the internet. Everything ran on one machine.
 - **后台语音识别 / Listening in the background.** 通话时 iOS Dive 总是在后台。Apple 的文档没有说明 iPhone 自带的识别在后台能否一直工作。/ During a call iOS Dive is always in the background. Apple doesn't document whether the recognizer keeps working there.
 - **粘贴 / Pasting.** iOS 什么时候弹出“允许粘贴”、询问时屏幕是否像预期那样变暗，以及特殊硬件键盘布局（如 Dvorak）下能否粘贴。
 - **朗读时说话 / Talking over the voice.** 用扬声器时麦克风实际听到什么。阈值来自推算。
