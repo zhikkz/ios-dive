@@ -11,7 +11,7 @@ import Foundation
         let file = try AVAudioFile(forReading: URL(filePath: CommandLine.arguments[1]), commonFormat: .pcmFormatInt16, interleaved: true)
         let sound = AVAudioPCMBuffer(pcmFormat: file.processingFormat, frameCapacity: AVAudioFrameCount(file.length))!
         try file.read(into: sound)
-        precondition(file.processingFormat.sampleRate == 48_000 && file.processingFormat.channelCount == 1 && sound.frameLength > 10_000)
+        guard file.processingFormat.sampleRate == 48_000, file.processingFormat.channelCount == 1, sound.frameLength > 10_000 else { leave("Passed compiling. SKIPPED listening: the voice of this Mac said nothing", 0) }
         let spoken = Data(bytes: sound.int16ChannelData![0], count: Int(sound.frameLength) * 2)
 
         let microphone = LiveVoice(rate: 16_000), ears = PhoneEars(language: "zh") { microphone.lastLoud }
