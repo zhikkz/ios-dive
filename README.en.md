@@ -23,7 +23,7 @@ iOS Dive runs on the iPhone itself, without a computer in between. It is a modif
 - **It remembers what was done.** Steps finished before you interrupted are noted, so nothing should be sent or bought twice.
 - **Finer gestures.** Touch points every 8 ms instead of 16. Scrolls start and stop on a minimum-jerk curve and take no longer than before. On a slow link, late points are skipped instead of adding up.
 - **Scrolls that land.** With a keyboard open the finger starts above it, and one swipe turns a full-screen video. It can press and hold, and stays in the open app. These three come from Mobile Dive 1.0 (31), whose author tried them on an iPhone. Here the starting point is chosen more carefully, and 往下滑 that moved nothing is done once more from above the keyboard.
-- **No waiting for videos.** On a page that never rests it no longer waits for it to stop at every step, or asks again because the picture moved.
+- **No waiting for videos.** On a page with a video or an animation it finds out which part moves by itself, and only waits for the rest.
 
 How each one works: [Smoothness](Docs/Smoothness.md).
 

@@ -190,12 +190,12 @@ final class FlightDriver:@unchecked Sendable {
         }
     }
     /// Back to what was in front, known only by its process. The phone's own
-    /// record says which app that is. Without an answer nothing moves.
-    func bringBack(_ pid:Int32)async {
+    /// record says which app that is. False if it doesn't, and then nothing moves.
+    func bringBack(_ pid:Int32)async->Bool {
         await run(on:labels) { [self] in
             guard !stopped,pid>0,let device=link.device,
-                  let said=flight_bring_back(names.list,device,pid) else {return}
-            rr_string_free(said)
+                  let said=flight_bring_back(names.list,device,pid) else {return false}
+            return TapReceipt.consume(said){rr_string_free($0)} != .failed
         }
     }
     /// Sends one gesture at once. The session follows the foreground app beside

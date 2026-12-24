@@ -11,6 +11,8 @@ import Foundation
     func silence() { if voice?.ended == nil { voice?.ended = LinkBox.clock } }
     /// What the phone shows after a gesture. Nil when nothing changes.
     var shows: (Gesture) -> [UInt8]? = { _ in nil }
+    /// How long the phone needs for a gesture.
+    var takes: (Gesture) -> Double = { _ in 0.03 }
     private var line: Task<Void, Never>?, camera: Task<Void, Never>?
 
     static func screen(_ seed: Int) -> [UInt8] { (0..<48 * 96).map { UInt8(($0 / 48 + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5) } }
@@ -29,7 +31,7 @@ import Foundation
         call.valid = { true }
         call.clear = { true }
         call.perform = { [unowned self] gesture in
-            try? await Task.sleep(for: .milliseconds(30))
+            try? await Task.sleep(for: .seconds(takes(gesture)))
             gestures.append(gesture)
             if let next = shows(gesture) { show(next) }
             return true
@@ -69,7 +71,7 @@ import Foundation
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
                                                     ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
-                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films]
+                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films, cart, typesLong, scrollsOnce]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
@@ -546,13 +548,104 @@ import Foundation
                 try? await Task.sleep(for: .milliseconds(30))
             }
         }
+        await scene.pause(1.5)
         let start = LinkBox.clock
         scene.desk.hear("把这几个都点了", final: true)
         await scene.until("the end", 15) { scene.said == ["好了"] }
         film.cancel()
-        // Only before the first step does it have to find out.
-        scene.check("no more requests than steps", scene.desk.asked.count <= 6)
+        scene.check("no more requests than steps", scene.desk.asked.count == 5)
         times.append(String(format: "films %.2fs, %d requests, %d restarts", LinkBox.clock - start, scene.desk.asked.count, scene.call.counters["restarted"] ?? 0))
+        scene.end()
+    }
+    /// Beside a film, what a tap did still counts, however late it shows. Otherwise
+    /// the model taps once more, and the cart holds two.
+    static func cart() async {
+        await withTaskGroup(of: Void.self) { group in
+            for late in [0.3, 0.7, 1.0, 1.3] {
+                group.addTask { @MainActor in
+                    let scene = Scene("cart \(late)")
+                    var badge = false, frame = 0
+                    @MainActor func paint() {
+                        frame += 1
+                        var cells = Scene.screen(1)
+                        for place in 0..<cells.count / 3 { cells[place] = UInt8((place / 48 * 11 + frame * 40) % 250) }
+                        if badge { for place in 0..<6 { cells[90 * 48 + 40 + place] = 130 } }
+                        // The first cell tells the model whether the badge is there.
+                        cells[0] = badge ? 1 : 0
+                        scene.show(cells)
+                    }
+                    let film = Task { @MainActor in while !Task.isCancelled { paint(); try? await Task.sleep(for: .milliseconds(40)) } }
+                    scene.shows = { if case .tap = $0 { Task { @MainActor in await scene.pause(late); badge = true } }; return nil }
+                    scene.desk.delay = 0.8
+                    scene.desk.answer = { _, desk in
+                        desk.note(desk.asked.count - 1).contains("cell 1 ") ? [.step("reply", #"{"text":"加好了"}"#)] : [.step("tap", #"{"target":"加入购物车","x":500,"y":900}"#)]
+                    }
+                    await scene.start()
+                    await scene.pause(1.5)
+                    scene.desk.hear("加到购物车", final: true)
+                    await scene.until("the end", 12) { scene.said == ["加好了"] }
+                    film.cancel()
+                    scene.check("one in the cart", scene.gestures.count == 1)
+                    scene.end()
+                }
+            }
+        }
+    }
+    /// Typing that takes longer than a page needs to rest. What it finds comes after that.
+    static func typesLong() async {
+        let scene = Scene("typesLong")
+        var page = Scene.screen(1)
+        scene.takes = { $0.types ? 1.4 : 0.03 }
+        scene.shows = { gesture in
+            guard gesture.types else { return nil }
+            Task { @MainActor in
+                await scene.pause(0.3)
+                for place in 20 * 48..<52 * 48 { page[place] = page[place] > 120 ? 20 : 220 }
+                page[0] = 7
+                scene.show(page)
+            }
+            page[60 * 48] = 0; page[60 * 48 + 1] = 0; page[60 * 48 + 2] = 0
+            return page
+        }
+        scene.desk.delay = 0.6
+        scene.desk.answer = { turn, desk in
+            turn == 0 ? [.step("type_text", #"{"text":"a long search"}"#)] : [.step("reply", desk.note(desk.asked.count - 1).contains("cell 7 ") ? #"{"text":"找到了"}"# : #"{"text":"没有结果"}"#)]
+        }
+        await scene.start()
+        scene.desk.hear("搜一下这个", final: true)
+        await scene.until("the end") { !scene.said.isEmpty }
+        scene.check("saw what it found", scene.said == ["找到了"])
+        scene.end()
+    }
+    /// 往下滑 once, on a page that follows late, and after 返回 as far as it goes.
+    static func scrollsOnce() async {
+        let scene = Scene("scrollsOnce")
+        var page = 1
+        scene.shows = { gesture in
+            guard gesture == .pageDown else { return nil }
+            Task { @MainActor in await scene.pause(0.15); page += 1; scene.show(Scene.screen(page)) }
+            return nil
+        }
+        scene.desk.answer = { turn, _ in [turn == 0 ? .step("type_text", #"{"text":"真好看"}"#) : .step("reply", #"{"text":"写好了，还需要别的吗？"}"#)] }
+        await scene.start()
+        scene.desk.hear("往下滑", final: true)
+        await scene.pause(0.8)
+        scene.check("one", scene.gestures == [.pageDown])
+        scene.desk.hear("评论说真好看", final: true)
+        await scene.until("the question") { scene.said.count == 1 }
+        let asked = scene.desk.asked.count
+        // A question holds back only what could answer it.
+        scene.desk.hear("回到桌面", final: true)
+        await scene.until("home") { scene.gestures.last == .home }
+        scene.check("no model", scene.desk.asked.count == asked)
+        scene.desk.answer = { turn, _ in [turn == asked ? .step("type_text", #"{"text":"真好看"}"#) : .step("reply", #"{"text":"写好了。"}"#)] }
+        scene.desk.hear("再写一次", final: true)
+        await scene.until("the words") { scene.said.count == 2 }
+        scene.desk.hear("返回", final: true)
+        await scene.until("back") { scene.gestures.last == .back }
+        await scene.pause(0.2)
+        scene.desk.hear("往下滑", final: true)
+        await scene.until("far enough for a film") { scene.gestures.last == .pageDown }
         scene.end()
     }
     /// A finger that stays down, and a command that answers a question instead.

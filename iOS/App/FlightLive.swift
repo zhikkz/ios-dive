@@ -160,7 +160,10 @@ import AVFAudio
         let app=lastApp,pid=outside
         Task {
             if let app {_=await driver.issue(.open("App"),app:app,before:now+3)}
-            else {await driver.bringBack(pid)}
+            // No step can be taken while this app is in front, so rather Home than nowhere.
+            else if !(await driver.bringBack(pid)),phase == .live,self.app.applicationState == .active {
+                _=await driver.issue(.home,before:now+3)
+            }
         }
     }
     /// Without notifications there is no other way to show a question.

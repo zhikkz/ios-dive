@@ -96,11 +96,13 @@ struct PilotCursor {
 
     /// The finger rests before it lifts, so a full-screen post or video turns
     /// only past the middle, and the first quarter or so moves nothing. A quick
-    /// swipe across much of the screen means the next one.
+    /// swipe across much of the screen means the next one. One from the top edge
+    /// opens what iOS keeps there, and one from the middle may avoid a keyboard.
     private static func swipe(_ from: CGPoint, _ to: CGPoint, _ time: TimeInterval) -> PilotAction {
         let way = to.y - from.y
-        guard time < 0.3, (0.4..<0.72).contains(abs(way)), abs(way) > 2 * abs(to.x - from.x) else { return .drag(from, to, time) }
         let up = way < 0, start = up ? from.y : 1 - from.y
+        guard time < 0.3, (0.4..<0.72).contains(abs(way)), abs(way) > 2 * abs(to.x - from.x),
+              start >= 0.6, up || from.y >= 0.05 else { return .drag(from, to, time) }
         let end = max(start - 0.72, 0.12), begin = min(max(start, end + 0.72), 0.85)
         return .drag(CGPoint(x: from.x, y: up ? begin : 1 - begin), CGPoint(x: to.x, y: up ? end : 1 - end), time)
     }
@@ -123,7 +125,7 @@ struct PilotCursor {
         }
         let link = modifiers == ["cmd"] && (kind == "computer.click" || kind == "computer.move")
         guard modifiers.isEmpty || link,
-              ["left", "right"].contains((body["button"] as? String ?? "left").lowercased()) else { throw Invalid.unsupported }
+              body["button"] == nil || ["left", "right"].contains((body["button"] as? String)?.lowercased()) else { throw Invalid.unsupported }
         // What a right click is on a computer, a long press is on a phone.
         let right = (body["button"] as? String)?.lowercased() == "right"
         guard !right || (kind == "computer.click" && !link) else { throw Invalid.unsupported }

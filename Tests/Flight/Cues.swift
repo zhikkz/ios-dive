@@ -15,8 +15,8 @@ import Foundation
         precondition(SpeechCue.core("打開微信吧。") == SpeechCue.core("打开微信") && SpeechCue.core("打开微信") != SpeechCue.core("关掉微信"))
         precondition(SpeechCue.core("Open Maps!") == "openmaps" && SpeechCue.core("吧") == "吧")
         // A recognizer often writes the number down only at the end.
-        for (one, two) in [("明天三点叫我", "明天3点叫我。"), ("转二十五块", "转25块吧"), ("定十分钟", "定10分钟"), ("音量调到一百", "音量调到100"), ("打幺三八零零", "打13800"), ("Open Maps", "open maps.")] { precondition(SpeechCue.same(one, two), one) }
-        for (one, two) in [("明天三点叫我", "明天4点叫我"), ("转二十五", "转2.5"), ("三百三十叫我", "3:30叫我"), ("转三十", "转3万"), ("买二三十个", "买30个"), ("买两三个", "买23个"), ("send 5", "send 5 dollars"), ("转五百", "转五百万"), ("转5", "转五十")] { precondition(!SpeechCue.same(one, two), "\(one) \(two)") }
+        for (one, two) in [("明天三点叫我", "明天3点叫我。"), ("转二十五块", "转25块吧"), ("定十分钟", "定10分钟"), ("音量调到一百", "音量调到100"), ("打幺三八零零", "打13800"), ("Open Maps", "open maps."), ("好，三点叫我", "好 3点叫我")] { precondition(SpeechCue.same(one, two), one) }
+        for (one, two) in [("明天三点叫我", "明天4点叫我"), ("转二十五", "转2.5"), ("三百三十叫我", "3:30叫我"), ("转三十", "转3万"), ("买二三十个", "买30个"), ("买两三个", "买23个"), ("send 5", "send 5 dollars"), ("转五百", "转五百万"), ("转5", "转五十"), ("删除三、十", "删除30"), ("买3, 4个", "买三十四个"), ("选二、十五", "选25")] { precondition(!SpeechCue.same(one, two), "\(one) \(two)") }
         // A pause for breath isn't the end.
         for half in ["帮我", "打开微信给", "请帮我把", "然后", "明天的", "send it to", "Open the", "Can you", "我"] { precondition(SpeechCue.unfinished(half), half) }
         for full in ["打开微信", "明天天气怎么样", "send it to Anna", "往下滑", "现在几点"] { precondition(!SpeechCue.unfinished(full), full) }

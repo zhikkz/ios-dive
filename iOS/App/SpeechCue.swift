@@ -36,11 +36,18 @@ enum SpeechCue {
         guard let first = counted(one, first), let second = counted(two, second) else { return false }
         return first == second
     }
-    /// With 二十五 as 25. Nil if it has 2.5 or 3:30, which `core` makes 25 and 330.
+    /// With 二十五 as 25. Nil if it has 2.5, 3:30 or 三、十, which `core` runs together.
     private static func counted(_ text: String, _ core: String) -> String? {
-        let signs = Array(text), words = Array(core)
+        let words = Array(core)
         func digit(_ sign: Character) -> Bool { sign.isASCII && sign.isNumber }
-        for place in signs.indices.dropFirst().dropLast() where !signs[place].isNumber && !signs[place].isLetter && digit(signs[place - 1]) && digit(signs[place + 1]) { return nil }
+        func counts(_ sign: Character) -> Bool { digit(sign) || digits[sign] != nil || powers[sign] != nil }
+        var last: Character?, gap = false
+        for sign in level(text) {
+            guard sign.isNumber || sign.isLetter else { gap = true; continue }
+            if gap, let last, counts(last), counts(sign) { return nil }
+            last = sign
+            gap = false
+        }
         var made = "", index = 0
         while index < words.count {
             let start = index

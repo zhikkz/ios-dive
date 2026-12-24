@@ -10,7 +10,7 @@
 
 | 检查 / Check | 内容 / What it covers |
 |---|---|
-| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、39 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 39 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
+| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、42 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 42 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
 | Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
 | Mac: Apple frameworks | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
 | Mac: Local network | 模拟器里的小程序带着同样的设置，用 `http://` 能连上局域网地址，连不上其他网站 / A small program with the same settings reaches an address in the network over plain http, and no website |
@@ -23,9 +23,9 @@
 
 The made-up calls run the real `RouterCall`. The recognized words, the model's answers, the screen and the phone are invented. They prove logic and order, not real speed or accuracy.
 
-在模拟的通话里，屏幕上方三分之一一直在播放视频，完成同样的五步从 6.3 秒降到 4.2 秒。这里模型几乎立刻回答，所以差别只是等待时间，不代表真机速度。
+在模拟的通话里，屏幕上方三分之一一直在播放视频，同样的四次轻点加一句回答，从 5.1 秒降到 1.5 秒。这里模型几乎立刻回答，所以差别只是等待时间，不代表真机速度。
 
-In a made-up call with a video playing on a third of the screen, the same five steps took 4.2 s instead of 6.3 s. The pretend model answers at once, so this is only the waiting, not the speed of a phone.
+In a made-up call with a video playing on a third of the screen, the same four taps and a reply took 1.5 s instead of 5.1 s. The pretend model answers at once, so this is only the waiting, not the speed of a phone.
 
 滚动、长按和留在当前 App 的改动来自 Mobile Dive 1.0 (31)。它的作者在 iPhone 18 Pro 上测过，见 [Mobile Dive 的记录](Mobile-Dive-checks.md)。合并后的版本还没有在真机上测过。
 

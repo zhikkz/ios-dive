@@ -18,6 +18,69 @@ enum ScreenSigns {
     }
 }
 
+/// Finds the parts of a page that move by themselves, such as a film or a
+/// spinning wheel. Whether a step is over can only be seen in the rest.
+struct FilmWatch {
+    private static let wide = 48
+    /// A bit for this quarter second and for each of the six before it.
+    private var past = [UInt8](), turned = 0.0
+    private(set) var cells = [Bool]()
+
+    /// Whether more changed than what moves by itself.
+    mutating func sees(_ old: [UInt8], _ new: [UInt8], at now: Double) -> Bool {
+        if past.count != new.count { forget(new.count) }
+        guard old.count == new.count, !new.isEmpty else { return true }
+        turn(now)
+        var rest = 0
+        for index in new.indices where abs(Int(old[index]) - Int(new[index])) > 10 {
+            past[index] |= 1
+            if !cells[index] { rest += 1 }
+        }
+        // Another page. What moves there has to be found out again.
+        if rest * 2 > new.count { forget(new.count) }
+        return rest >= 3
+    }
+    /// The same rule as `ScreenPatch.differs`, without what moves by itself now
+    /// or did when `film` was noted.
+    func differs(_ old: [UInt8], _ new: [UInt8], besides film: [Bool]) -> Bool {
+        guard old.count == new.count, cells.count == new.count else { return true }
+        let noted = film.count == new.count
+        var rest = 0
+        for index in new.indices where abs(Int(old[index]) - Int(new[index])) > 10 && !cells[index] && !(noted && film[index]) { rest += 1 }
+        return rest >= 3
+    }
+    private mutating func forget(_ count: Int) {
+        past = [UInt8](repeating: 0, count: count)
+        cells = [Bool](repeating: false, count: count)
+    }
+    private mutating func turn(_ now: Double) {
+        let passed = (now - turned) / 0.25
+        guard passed >= 1 else { return }
+        let steps = passed < 7 ? Int(passed) : 7
+        turned = passed < 7 ? turned + Double(steps) * 0.25 : now
+        for index in past.indices { past[index] = (past[index] << steps) & 0x7F }
+        // A page takes less than a second to open or to stop scrolling.
+        cells = past.map { ($0 & 0x7E).nonzeroBitCount >= 4 }
+        guard cells.contains(true) else { return }
+        let rows = cells.count / Self.wide
+        for row in 0..<rows { fill(row * Self.wide, by: 1, Self.wide) }
+        for column in 0..<Self.wide { fill(column, by: Self.wide, rows) }
+        // Where nearly everything moves, there is no rest to look at.
+        if cells.count(where: { $0 }) * 5 > cells.count * 3 { cells = [Bool](repeating: false, count: cells.count) }
+    }
+    /// A film is a rectangle, but some of it may stand still for a while.
+    private mutating func fill(_ start: Int, by step: Int, _ length: Int) {
+        var first = -1, last = 0, count = 0
+        for place in 0..<length where cells[start + place * step] {
+            if first < 0 { first = place }
+            last = place
+            count += 1
+        }
+        guard first >= 0, count * 2 >= last - first + 1 else { return }
+        for place in max(0, first - 1)...min(length - 1, last + 1) { cells[start + place * step] = true }
+    }
+}
+
 /// Notices when a model goes in circles: the same steps again, on screens that
 /// look the same. It never stops anything. The model is told, and thinks once.
 struct LoopWatch {

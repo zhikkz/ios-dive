@@ -95,6 +95,17 @@ import Foundation
             _ = try finger.decode(["type": "computer.move", "x": 360, "y": 0.229 * 1280], now: 1 + seconds)
             guard case .action(.drag(_, let to, _)) = try finger.decode(["type": "computer.release"], now: 1 + seconds), abs(to.y - end) < 0.001 else { preconditionFailure() }
         }
+        // From the top edge, from above a keyboard, and one that turns a page.
+        for (from, to, begin, end) in [(0.002, 0.6, 0.002, 0.6), (0.5, 0.06, 0.5, 0.06), (0.55, 0.1, 0.55, 0.1), (0.75, 0.25, 0.84, 0.12), (0.25, 0.75, 0.16, 0.88)] {
+            var finger = PilotCursor(width: 1000, height: 1000)
+            guard case .action(.drag(let a, let b, _)) = try finger.decode(["type": "computer.drag", "from": ["x": 500, "y": from * 1000], "to": ["x": 500, "y": to * 1000]], now: 1),
+                  abs(a.y - begin) < 0.001, abs(b.y - end) < 0.001 else { preconditionFailure("\(from)") }
+        }
+        // Only "left", "right" or nothing is a button.
+        for button in [2, 0, true, NSNull(), "middle"] as [Any] {
+            var finger = PilotCursor(width: 1000, height: 1000)
+            precondition((try? finger.decode(["type": "computer.click", "x": 500, "y": 500, "button": button], now: 1)) == nil)
+        }
         var drag = PilotCursor(width: 720, height: 1280)
         _ = try drag.decode(["type": "computer.hold", "x": 360, "y": 320], now: 1)
         guard case .action(.drag(at, CGPoint(x: 0.5, y: 0.5), _)) = try drag.decode(["type": "computer.release", "x": 360, "y": 640], now: 1.1) else { preconditionFailure() }
