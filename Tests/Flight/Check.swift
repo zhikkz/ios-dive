@@ -22,6 +22,18 @@ import XCTest
         XCTAssertTrue(element.isHittable && element.isEnabled, name)
         return element
     }
+    /// Replaces what a field says. A tap in the middle of its text would leave the cursor there.
+    func write(_ app: XCUIApplication, _ field: XCUIElement, _ text: String) {
+        for _ in 0..<3 where !field.isHittable {
+            if field.frame.midY < app.frame.midY { app.swipeDown() } else { app.swipeUp() }
+        }
+        XCTAssertTrue(field.isHittable, field.label)
+        field.coordinate(withNormalizedOffset: CGVector(dx: 0.97, dy: 0.5)).tap()
+        let old = field.value as? String ?? ""
+        let count = old == field.placeholderValue ? 0 : old.count
+        field.typeText(String(repeating: XCUIKeyboardKey.delete.rawValue, count: count) + text)
+        XCTAssertEqual(field.value as? String, text)
+    }
     func visible(_ app: XCUIApplication, _ text: String, _ why: String = "") {
         XCTAssertTrue(app.staticTexts[text].firstMatch.waitForExistence(timeout: 8), why.isEmpty ? text : why)
     }
@@ -137,22 +149,19 @@ import XCTest
         button(app,"flight.connect").tap()
         let address=app.textFields["own.address"].firstMatch
         XCTAssertTrue(address.waitForExistence(timeout:5))
-        XCTAssertEqual(address.value as? String,address.placeholderValue)
-        address.tap()
-        address.typeText("http://example.com")
+        // Empty reads as nothing or as the example, depending on the version of iOS.
+        XCTAssertTrue(["",address.placeholderValue].contains(address.value as? String),"\(address.value ?? "")")
+        write(app,address,"http://example.com")
         button(app,"own.test").tap()
         visible(app,"Without https, only addresses on your own network work. Your screen and key would be readable on the way.")
-        address.tap()
-        address.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:20)+"192.168.1.20:11434")
+        write(app,address,"192.168.1.20:11434")
         visible(app,"Requests go to http://192.168.1.20:11434/v1/chat/completions")
         let model=app.textFields["own.model"].firstMatch
-        model.tap()
-        model.typeText("blind")
+        write(app,model,"blind")
         button(app,"own.test").tap()
         visible(app,"It answered without taking the step. The model or its server may not support tools.")
         button(app,"own.save")
-        model.tap()
-        model.typeText(String(repeating:XCUIKeyboardKey.delete.rawValue,count:5)+"seer")
+        write(app,model,"seer")
         button(app,"own.test").tap()
         visible(app,"Hit the target in 1.2 s. Saved.")
         capture(app,"own-model")

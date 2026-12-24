@@ -161,7 +161,7 @@ for test in ${FLIGHT_ONLY:-}; do only+=("-only-testing:Checks/UI/$test"); done
 result_code=0
 xcodebuild -scheme FlightTests -project FlightTests.xcodeproj -configuration Debug -destination "platform=iOS Simulator,id=$sim" -derivedDataPath "$d/Derived" -parallel-testing-enabled NO ${only[@]+"${only[@]}"} CODE_SIGNING_ALLOWED=NO test >test.log 2>&1 || {
     result_code=1
-    grep -E 'error:|TEST FAILED|Failing tests|failed:|^Test Case' test.log |tail -9|cut -c1-188 || true
+    grep -E 'error:|TEST FAILED|Failing tests|failed:|^Test Case' test.log |tail -9|cut -c1-600 || true
     xcrun simctl io "$sim" screenshot "$d/fail.png" >/dev/null 2>&1 || true
 }
 result=$(ls -td "$d"/Derived/Logs/Test/*.xcresult | head -1)
