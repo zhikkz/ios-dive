@@ -30,7 +30,8 @@ enum RouterProbe {
             let (outcome, next, busy) = await ask(setup, key: given ?? OwnVault.read(server))
             if let next { setup.server = next; continue }
             // Some answer at once that they are still loading the model.
-            guard let busy, !Task.isCancelled, let pause = patience.pause(own: true, status: busy.status, after: busy.after, at: ProcessInfo.processInfo.systemUptime) else { return done(outcome, setup) }
+            // Being asked too often is a reason to read, not to wait for.
+            guard let busy, !Task.isCancelled, busy.status == 503 || patience.waited(at: ProcessInfo.processInfo.systemUptime) < 6, let pause = patience.pause(own: true, status: busy.status, after: busy.after, at: ProcessInfo.processInfo.systemUptime) else { return done(outcome, setup) }
             try? await Task.sleep(for: .seconds(pause))
         }
     }
@@ -72,7 +73,7 @@ enum RouterProbe {
             return (.failed(words.isEmpty ? RouterCall.Refusal(status: status).fault.message : L("OpenRouter says: %@", words)), nil, nil)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        guard status == 200 else { return turned(status, OwnServer.reason(data)) }
+        guard status == 200 else { return turned(OwnServer.meant(status, data), OwnServer.reason(data)) }
         var reader = RouterReply(), name = "", arguments = ""
         do {
             for line in String(decoding: data, as: UTF8.self).split(whereSeparator: \.isNewline) {

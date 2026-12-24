@@ -10,7 +10,7 @@
 
 | 检查 / Check | 内容 / What it covers |
 |---|---|
-| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、34 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 34 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
+| Logic and translations (Linux) | 输入规则、停止词、语气词、回声、循环、36 段模拟通话、自己的服务器的地址和回答格式、通知、启动流程、本地路由，以及译文和文档链接是否齐全 / Input rules, stop words, echoes, circles, 36 made-up calls, addresses and replies of servers of one's own, notices, startup, the local route, translations and links |
 | Gestures and app names (Linux) | 手势曲线、时长、过期触点、中文 App 名称 / Gesture curves, timing, late points and Chinese names |
 | Mac: Apple frameworks | `make test`：Skydive 会话、错误目录、屏幕折叠与旋转、音频队列等 / Skydive session, fault catalogue, folds and turns, audio queue |
 | Mac: Local network | 模拟器里的小程序带着同样的设置，用 `http://` 能连上局域网地址，连不上其他网站 / A small program with the same settings reaches an address in the network over plain http, and no website |

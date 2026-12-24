@@ -125,6 +125,13 @@ struct OwnServer: Codable, Equatable, Sendable {
         if words.contains("tool_choice") { next.without.insert(.choice) }
         return next == self ? nil : next
     }
+    /// Some say 429 for used-up credit too, which doesn't pass by itself like too
+    /// many requests do. The same words with a time to wait are only a limit.
+    static func meant(_ status: Int, _ reply: Data) -> Int {
+        let words = String(decoding: reply, as: UTF8.self).lowercased()
+        guard status == 429, !["retry in", "retrydelay", "try again in"].contains(where: words.contains) else { return status }
+        return ["insufficient_quota", "insufficient balance", "insufficient_balance", "billing", "余额", "欠费"].contains(where: words.contains) ? 402 : status
+    }
     /// The reason in an error, however the server wraps it.
     static func reason(_ reply: Data) -> String {
         guard let body = try? JSONSerialization.jsonObject(with: reply) else { return "" }

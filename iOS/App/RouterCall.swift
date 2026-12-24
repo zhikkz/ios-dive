@@ -63,7 +63,10 @@ import Foundation
     /// Everything said and done, in words. Pictures are never kept.
     private(set) var history = [[String: Any]]()
     private var work: Task<Void, Never>?
-    private var workedAt = 0.0, ignored = false, tries = Patience(), made = 0
+    private var workedAt = 0.0, ignored = false, made = 0
+    var tries = Patience()
+    /// The connection went away in the middle of a request.
+    private var lost = false
     /// Speech that wasn't meant for it doesn't count.
     var busyAt: Double { work == nil ? workedAt : now }
     /// A request that started before the owner's pause was long enough to be sure.
@@ -84,6 +87,9 @@ import Foundation
     /// The stop word that ended the work, until the whole sentence is known, and
     /// what makes sure of it if that never comes.
     private var halted: (words: String, sure: Task<Void, Never>)?
+    /// A stop word that was a phrase of its own in this sentence. Whatever else is
+    /// said around it, for example on television, the work stays stopped.
+    private var within = ""
     /// How often the open question said how to answer it.
     private var hints = 0
     /// The last request that something cut short. Words that turn out to be for
@@ -130,6 +136,8 @@ import Foundation
                         }
                     }
                     try await onConnected?()
+                    // Nothing is repeated by itself, because part of it may be done.
+                    if lost { lost = false; tell(L("The connection was lost. Please ask again.")) }
                 }
                 while let words = try await ears.next() {
                     guard active else { return }
@@ -177,7 +185,11 @@ import Foundation
             requests = 0
         }
     }
-    func resume(after previous: any PhoneCall) { history = (previous as? RouterCall)?.history ?? [] }
+    func resume(after previous: any PhoneCall) {
+        guard let previous = previous as? RouterCall else { return }
+        history = previous.history
+        lost = previous.lost
+    }
 
     // MARK: From FlightLive
 
@@ -211,17 +223,23 @@ import Foundation
             return
         }
         // Without a partial before it, a sentence began a little earlier.
-        if began == 0 { began = heard.final ? now - 0.8 : now; hushed = false }
+        if began == 0 { began = heard.final ? now - 0.8 : now; hushed = false; within = "" }
         let began = began
         if heard.final { self.began = 0; lulls = 0 }
         let busy = work != nil && early == nil || halted != nil
         let reading = reading?(), aloud = reading?.ago == 0
         /// What the owner said, without the words of the voice.
         var own = words, alone = true
-        /// 停 at the end of other words, while somebody else goes on talking.
-        var late = false
         // Whoever starts after the voice has ended isn't its echo.
-        if let reading, reading.leaks, began < now - reading.ago + 0.5 {
+        let echoing = reading.flatMap { $0.leaks && began < now - $0.ago + 0.5 ? $0 : nil }
+        if let last = heard.latest {
+            if SpeechCue.stops(last), busy, echoing.map({ SpeechCue.echo(last, of: $0.text) == .none }) ?? true {
+                within = last
+                // The work ends now. The whole sentence is still read when it is over.
+                if !heard.final, !SpeechCue.stops(words) { halt(last, sure: false); return }
+            } else if !within.isEmpty, !SpeechCue.stops(last), SpeechCue.core(last).hasPrefix(SpeechCue.core(within)) { within = "" } // 停车场
+        }
+        if let reading = echoing {
             // An answer that repeats an earlier part of the question, once it is over.
             let answered = heard.final && line.waiting && began > now - reading.ago && !SpeechCue.ends(reading.text, with: words)
             switch SpeechCue.echo(words, of: reading.text) {
@@ -247,10 +265,6 @@ import Foundation
                     return
                 }
             }
-        } else if busy, !SpeechCue.stops(own), let last = heard.latest, SpeechCue.stops(last) {
-            // The work ends now. The whole sentence is still read when it is over.
-            guard heard.final else { halt(last, sure: false); return }
-            late = true
         }
         // To stop can't wait for the end of a sentence, for a model or for anything else.
         if SpeechCue.stops(own) {
@@ -261,7 +275,7 @@ import Foundation
                 if heard.final { nothing() } else { dropGuess() }
                 return
             }
-        } else if !heard.final { halted?.sure.cancel() }
+        } else if !heard.final, within.isEmpty { halted?.sure.cancel() }
         // Spoken words don't answer a question that needs a tap.
         if asked != nil, SpeechCue.nod(own) || SpeechCue.agrees(own) {
             if heard.final {
@@ -290,7 +304,8 @@ import Foundation
             line.moved()
             halted?.sure.cancel(); halted = nil
             goOn()
-            if late { wind { $0.unfinished = nil } }
+            // Those other words don't bring the work back. What already runs for them goes on.
+            if !within.isEmpty { if early != nil || quick != nil { unfinished = nil } else { wind { $0.unfinished = nil } } }
             if let quick, quick.core == core || PhoneMove.instant(own) == quick.gesture {
                 self.quick = nil
                 quick.gate.pass()
@@ -487,6 +502,7 @@ import Foundation
             ? "Those words weren't meant for you. Look at the screen and carry on with the earlier request where you stopped: " + words
             : "The owner says: " + words + opened]
         var before = 0.0
+        tries.begin()
         var kept = false, finished = false
         /// Steps of this answer that already reached the phone.
         var done = [String]()
@@ -593,6 +609,14 @@ import Foundation
                 guard let pause = tries.pause(own: setup.server != nil, status: refusal?.status, after: refusal?.after, late: late, at: now) else {
                     // A lost connection may come back with a new call on the same screen.
                     mayRejoin = refusal == nil && !(late && setup.server != nil)
+                    if mayRejoin {
+                        lost = true
+                        if gate.open {
+                            keep()
+                            history.append(["role": "assistant", "content": "The connection was lost before I finished."
+                                + (done.isEmpty ? "" : " Already done since the last screen: " + done.joined(separator: "; ") + ".")])
+                        }
+                    }
                     finished = true
                     onError?(refused(refusal, last: error))
                     return
@@ -868,7 +892,7 @@ import Foundation
                         #if DEBUG
                         self?.timings.append("HTTP \(status) " + String(decoding: reply.prefix(600), as: UTF8.self))
                         #endif
-                        throw Refusal(status: status, words: OwnServer.reason(reply), after: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
+                        throw Refusal(status: OwnServer.meant(status, reply), words: OwnServer.reason(reply), after: (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init))
                     }
                     var reader = RouterReply()
                     for try await line in bytes.lines {

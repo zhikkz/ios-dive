@@ -144,6 +144,15 @@ enum RouterVault { static func read() -> String? { nil } }
             precondition((18...24).contains(lasts(own, nil).seconds) && lasts(own, 500).tries == 9)
         }
         precondition(lasts(true, nil, late: true).tries == 2)
+        // A new request gets all of it again, however long ago the last one was.
+        var again = Patience()
+        precondition(again.pause(own: true, status: 503, at: 0) != nil)
+        again.begin()
+        precondition(again.pause(own: true, status: 503, at: 500) != nil && again.waited(at: 510) == 10)
+        // Used-up credit doesn't come back by waiting. Too many requests do pass.
+        for (words, status) in [(#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details.","code":"insufficient_quota"}}"#, 402), (#"{"error":{"message":"You exceeded your current quota, please check your plan and billing details. Please retry in 36.2s."}}"#, 429),
+                                (#"{"error":{"message":"Rate limit reached. Please try again in 6s."}}"#, 429), (#"{"error":{"message":"账户余额不足"}}"#, 402), ("", 429)] { precondition(OwnServer.meant(429, Data(words.utf8)) == status, words) }
+        precondition(OwnServer.meant(500, Data("billing".utf8)) == 500)
         precondition(lasts(true, 400).tries == 1 && lasts(true, 404).tries == 1 && lasts(true, 400, proven: true).tries == 4 && lasts(false, 400).tries == 9)
     }
 

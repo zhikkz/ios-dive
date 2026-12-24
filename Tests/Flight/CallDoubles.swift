@@ -83,9 +83,9 @@ final class PhoneEars: Listener, @unchecked Sendable {
     }
     func messages(_ index: Int) -> [[String: Any]] { asked.indices.contains(index) ? asked[index]["messages"] as? [[String: Any]] ?? [] : [] }
     func request(_ index: Int) -> String {
-        let said = messages(index).filter { $0["role"] as? String == "user" }.map { $0["content"] }
         // For a server of one's own, the words and the picture are one message.
-        return said.last { $0 is String } as? String ?? said.compactMap { ($0 as? [[String: Any]])?.first?["text"] as? String }.last { $0.hasPrefix("The owner says") } ?? ""
+        let said = messages(index).filter { $0["role"] as? String == "user" }.compactMap { $0["content"] as? String ?? ($0["content"] as? [[String: Any]])?.first?["text"] as? String }
+        return said.last { !$0.hasPrefix("The screen now") } ?? ""
     }
     func story(_ index: Int) -> String { messages(index).dropFirst().compactMap { $0["content"] as? String }.joined(separator: " | ") }
 }

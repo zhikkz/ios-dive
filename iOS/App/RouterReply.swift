@@ -20,7 +20,7 @@ struct RouterReply {
         guard text != "[DONE]", let event = (try? JSONSerialization.jsonObject(with: Data(text.utf8))) as? [String: Any] else { return nil }
         if let error = event["error"], !(error is NSNull) {
             let code = (error as? [String: Any])?["code"]
-            throw Broken(status: code as? Int ?? (code as? String).flatMap { Int($0) } ?? 500, words: OwnServer.reason(Data(text.utf8)))
+            throw Broken(status: OwnServer.meant(code as? Int ?? (code as? String).flatMap { Int($0) } ?? 500, Data(text.utf8)), words: OwnServer.reason(Data(text.utf8)))
         }
         // Some answer in one piece, although asked to stream.
         let choice = (event["choices"] as? [[String: Any]])?.first
@@ -98,12 +98,16 @@ struct Patience {
     private var strikes = 0, slow = 0, since: Double?
     /// The model answered before in this call, so its address and settings are right.
     private var proven = false
+    /// Seconds without any connection until it is given up.
+    var gap = 20.0
     /// Seconds without any answer.
     func waited(at now: Double) -> Double { since.map { now - $0 } ?? 0 }
     /// Loading a model, or asked too often. Both pass.
     static func busy(_ status: Int?) -> Bool { status == 503 || status == 429 }
 
-    mutating func worked() { strikes = 0; slow = 0; since = nil; proven = true }
+    /// Another request. Time in which nothing was asked doesn't count.
+    mutating func begin() { strikes = 0; slow = 0; since = nil }
+    mutating func worked() { begin(); proven = true }
     /// Seconds until the next try, or nil when that is no use. Without a status,
     /// nothing came back at all. `after` is what the server asked for.
     mutating func pause(own: Bool, status: Int?, after: Double? = nil, late: Bool = false, at now: Double) -> Double? {
@@ -114,7 +118,7 @@ struct Patience {
             // Waiting a minute, again and again, helps nobody.
             if own, late { slow += 1; return slow > 1 ? nil : growing }
             // A lift, or from Wi-Fi to cellular.
-            return waited > 20 ? nil : growing
+            return waited > gap ? nil : growing
         }
         if [401, 402, 403].contains(status) { return nil }
         if Self.busy(status) { return waited > 90 ? nil : min(max(after ?? Double(strikes), 0.3), after == nil ? 5 : 20) }

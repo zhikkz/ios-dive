@@ -68,7 +68,7 @@ import Foundation
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
                                                     ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
-                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television]
+                                                    ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff]
         await withTaskGroup(of: Void.self) { group in
             for scene in scenes { group.addTask { @MainActor in await scene() } }
         }
@@ -239,21 +239,79 @@ import Foundation
         await scene.until("the answer", 12) { scene.said == ["好。"] }
         scene.end()
     }
-    /// 停 counts while a television goes on talking.
+    /// 停 counts while a television goes on talking, with and without a voice that
+    /// reads, and what is said after it doesn't bring the work back.
     static func television() async {
-        let scene = own("television")
-        await scrolls(scene)
-        scene.desk.hear("今天的新闻就到这里，停", latest: "停")
-        await scene.pause(0.6)
-        let count = scene.gestures.count
-        await scene.pause(0.8)
-        scene.check("stopped", scene.gestures.count == count)
-        // What the television says is for nobody, and doesn't bring the work back.
-        scene.desk.answer = { _, _ in [.step("ignore", "{}")] }
-        scene.desk.hear("今天的新闻就到这里，停", final: true, latest: "停")
-        await scene.pause(1.2)
-        scene.check("still", scene.gestures.count == count)
-        scene.end()
+        for (name, voice, more) in [("quiet", nil, false), ("quiet, more", nil, true), ("reading", 0, false), ("reading, more", 0, true), ("just read, more", 3, true)] as [(String, Double?, Bool)] {
+            let scene = own("television " + name)
+            await scrolls(scene)
+            scene.voice = voice.map { ("等一下，正在帮你找附近的餐厅", $0 > 0 ? LinkBox.clock : nil) }
+            scene.desk.hear("今天的新闻就到这里", latest: "今天的新闻就到这里")
+            await scene.pause(voice == 3 ? 1.6 : 0.1)
+            scene.desk.hear("今天的新闻就到这里，停", latest: "停")
+            await scene.until("the stop") { scene.call.counters["stopped"] == 1 }
+            await scene.pause(0.2)
+            let count = scene.gestures.count, all = "今天的新闻就到这里，停" + (more ? "，明天天气晴朗" : "")
+            scene.desk.answer = { _, desk in desk.request(desk.asked.count - 1).contains("找附近") ? [.step("scroll", #"{"direction":"down","amount":"page"}"#)] : [.step("ignore", "{}")] }
+            if more { scene.desk.hear(all, latest: "明天天气晴朗") }
+            await scene.pause(0.4)
+            scene.desk.hear(all, final: true, latest: more ? "明天天气晴朗" : "停")
+            await scene.pause(2)
+            scene.check(name, scene.gestures.count == count && scene.call.counters["resumed"] == nil)
+            scene.end()
+        }
+    }
+    /// 停车场 only begins like it, the voice may say 停 itself, and a request after 停 is still one.
+    static func stopsWithin() async {
+        let park = own("stopsWithin park")
+        await scrolls(park)
+        park.voice = nil
+        park.desk.hear("旁边有没有，停", latest: "停")
+        await park.until("the stop") { park.call.counters["stopped"] == 1 }
+        park.desk.answer = { _, desk in desk.request(desk.asked.count - 1).contains("找附近") ? [.step("reply", #"{"text":"找到了"}"#)] : [.step("ignore", "{}")] }
+        park.desk.hear("旁边有没有，停车场", latest: "停车场")
+        park.desk.hear("旁边有没有，停车场", final: true, latest: "停车场")
+        await park.until("the work again") { park.said.last == "找到了" }
+        park.end()
+
+        let voice = own("stopsWithin voice")
+        await scrolls(voice)
+        voice.desk.hear("今天的新闻，等一下", latest: "等一下")
+        await voice.pause(0.5)
+        voice.check("its own voice", voice.call.counters["stopped"] == nil)
+        voice.end()
+
+        let next = own("stopsWithin next")
+        await scrolls(next)
+        next.voice = nil
+        next.desk.hear("那个先不管了，停", latest: "停")
+        await next.until("the stop") { next.call.counters["stopped"] == 1 }
+        next.desk.answer = { _, _ in [.step("reply", #"{"text":"明天晴"}"#)] }
+        next.desk.hear("那个先不管了，停，看看明天天气", latest: "看看明天天气")
+        await next.pause(0.9)
+        next.desk.hear("那个先不管了，停，看看明天天气", final: true, latest: "看看明天天气")
+        await next.until("the new answer") { next.said.last == "明天晴" }
+        next.end()
+    }
+    /// The network stays away. The next call on the same screen says so, and does nothing by itself.
+    static func cutOff() async {
+        let scene = own("cutOff")
+        scene.call.tries.gap = 1
+        var fault: FlightFault?
+        scene.call.onError = { fault = $0 }
+        scene.desk.answer = { turn, _ in turn == 0 ? [.step("tap", #"{"target":"搜索","x":500,"y":300}"#)] : [.offline] }
+        await scene.start()
+        scene.desk.hear("搜咖啡", final: true)
+        await scene.until("the end") { fault != nil }
+        scene.check("may dial again", scene.call.mayRejoin && fault?.code == 77)
+        let after = own("cutOff after")
+        after.call.resume(after: scene.call)
+        await after.start()
+        await after.until("a word") { after.said == ["The connection was lost. Please ask again."] }
+        after.desk.hear("继续", final: true)
+        await after.until("an answer") { after.said.count == 2 }
+        after.check("it knows", after.desk.story(0).contains("The connection was lost before I finished.") && after.gestures.isEmpty)
+        scene.end(); after.end()
     }
     /// iOS asks before it pastes. Return must not answer that.
     static func asksToPaste() async {

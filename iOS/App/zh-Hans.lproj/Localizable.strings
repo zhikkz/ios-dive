@@ -826,6 +826,7 @@
 "This OpenRouter key isn’t allowed to use the model." = "这个 OpenRouter 密钥无权使用该模型。";
 "The model isn’t ready yet. I’ll keep trying." = "模型还没准备好，我会继续尝试。";
 "The model used up its answer on thinking. Turn thinking off under Your AI, Advanced." = "模型把回答的长度都用在思考上了。请在“你的 AI → 高级”中关闭思考。";
+"The connection was lost. Please ask again." = "连接中断了，请再说一遍。";
 "The model gave no answer. Please say it again." = "模型没有给出回答，请再说一遍。";
 "OpenRouter couldn’t do that step." = "OpenRouter 没能完成这一步。";
 "OpenRouter turned down speech recognition." = "OpenRouter 拒绝了语音识别请求。";
