@@ -44,6 +44,12 @@
 "Turn off the local VPN" = "请关闭本地 VPN";
 "iOS Dive couldn’t confirm that iOS Dive Local is off." = "iOS Dive 无法确认 iOS Dive Local 已经关闭。";
 "In Settings → General → VPN & Device Management → VPN, turn off iOS Dive Local." = "在“设置 → 通用 → VPN 与设备管理 → VPN”中关闭 iOS Dive Local。";
+"Connect LocalDevVPN" = "请连接 LocalDevVPN";
+"This copy of iOS Dive has no VPN of its own. It reaches this iPhone through LocalDevVPN." = "这个版本的 iOS Dive 不自带 VPN，需要通过 LocalDevVPN 连接这台 iPhone。";
+"Tap Open LocalDevVPN. It connects and brings you back here." = "轻点“打开 LocalDevVPN”。它会自动连接，然后带你回到这里。";
+"The first time, open LocalDevVPN yourself, tap Connect and allow the VPN." = "第一次使用时，请自己打开 LocalDevVPN，轻点 Connect（连接）并允许添加 VPN。";
+"To keep your own VPN on, let it return 10.7.0.1 to this iPhone. Open the guide from Details." = "如果想保留你自己的 VPN，请让它把 10.7.0.1 指回这台 iPhone。方法见“详细信息”中的指南。";
+"Open LocalDevVPN" = "打开 LocalDevVPN";
 "Start once without cellular" = "开始时请先断开蜂窝网络";
 "iOS refuses new control connections while cellular is the only network." = "只有蜂窝网络时，iOS 会拒绝新的控制连接。";
 "Join Wi-Fi, or turn on Airplane Mode in Control Center." = "连接 Wi-Fi，或在控制中心打开飞行模式。";
@@ -160,7 +166,7 @@
 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected." = "检查网络连接。如果你平时使用 VPN，请从“详细信息”打开指南，了解怎样让它保持连接。";
 "Couldn’t reach %@" = "无法连接 %@";
 "Check your internet connection and try again." = "检查网络连接，然后再试一次。";
-"If you normally use a VPN, iOS Dive Local replaced it for this call. Open the guide from Details to share one VPN instead." = "如果你平时使用 VPN，它在这次通话中被 iOS Dive Local 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。";
+"If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead." = "如果你平时使用 VPN，它在这次通话中被本地 VPN 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。";
 "%@ needs attention" = "%@ 账户需要处理";
 "Your account has reached its Skydive limit." = "你的账户已达到 Skydive 的用量上限。";
 "Check your Skydive usage in ChatGPT." = "在 ChatGPT 中查看你的 Skydive 用量。";
@@ -202,6 +208,7 @@
 "Independent app. Sign-in may say Codex." = "这是一款独立 App。登录时可能会显示 Codex。";
 "You’ll approve the mic and screen before each call." = "每次通话前，都需要你同意使用麦克风和屏幕。";
 "Uses a local VPN, which may disconnect yours. " = "会使用本地 VPN，你自己的 VPN 可能因此断开。";
+"Connects through LocalDevVPN. " = "通过 LocalDevVPN 连接。";
 "Setup progress" = "设置进度";
 "If iOS needs a restart, confirm Developer Mode after unlocking, then pair again." = "如果 iOS 需要重启，请在解锁后确认开发者模式，然后重新配对。";
 "Try again" = "重试";
@@ -256,6 +263,7 @@
 "Signing in" = "登录";
 "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use OpenRouter instead." = "控制功能验证后，轻点“连接 ChatGPT”。这个独立 App 使用实验性的登录方式，所以 Safari 可能会显示 Codex。你的套餐里没有 Skydive？轻点“改用 OpenRouter”。";
 "Your own VPN" = "你自己的 VPN";
+"This copy has no VPN of its own, so keep LocalDevVPN connected during a call. iOS runs one VPN at a time. To keep yours on instead, let it return 10.7.0.1 to this iPhone. Clash, sing-box and Surge support this. Fix a problem has the setting." = "这个版本不自带 VPN，通话期间请让 LocalDevVPN 保持连接。iOS 同一时间只能运行一个 VPN。如果想改用你自己的 VPN，请让它把 10.7.0.1 指回这台 iPhone。Clash、sing-box 和 Surge 都支持。设置方法见“解决问题”。";
 "iOS runs one VPN at a time, so iOS Dive Local replaces yours during a call. Reconnect yours afterward if needed. If your VPN app can return 10.7.0.1 to this iPhone, iOS Dive uses it instead and leaves it connected. Clash, sing-box and Surge support this. Fix a problem has the setting." = "iOS 同一时间只能运行一个 VPN，所以通话期间 iOS Dive Local 会取代你的 VPN。需要的话，之后再重新连接。如果你的 VPN App 能把 10.7.0.1 指回这台 iPhone，iOS Dive 会直接使用它，并让它保持连接。Clash、sing-box 和 Surge 都支持。设置方法见“解决问题”。";
 "Cellular data" = "蜂窝数据";
 "iOS opens controls on Wi-Fi or in Airplane Mode, not on cellular alone. When asked, turn on Airplane Mode for a moment, then turn it off again. The call keeps working on cellular." = "iOS 只在 Wi-Fi 或飞行模式下开放控制功能，只有蜂窝网络时不行。看到提示后，请短暂打开飞行模式，再将其关闭。之后通话可以继续使用蜂窝网络。";
@@ -381,6 +389,7 @@
 "Keep your hands off the blue target. iOS Dive will tap it for you." = "请不要碰蓝色目标，iOS Dive 会替你轻点它。";
 "Pair this iPhone to try one tap here." = "配对这台 iPhone，在这里测试一次轻点。";
 "Stay on trusted Wi-Fi. This test uses a local VPN and may disconnect another VPN." = "请留在你信任的 Wi-Fi 上。这项测试会使用本地 VPN，可能会断开其他 VPN。";
+"Stay on trusted Wi-Fi. This test goes through LocalDevVPN." = "请留在你信任的 Wi-Fi 上。这项测试会通过 LocalDevVPN 进行。";
 "Approve in iOS Settings. The pairing stays on this iPhone." = "请在 iOS“设置”中批准。配对信息只保存在这台 iPhone 上。";
 
 /* SettingsPage.swift */
@@ -400,6 +409,7 @@
 "Start a call with one press" = "按一下即可开始通话";
 "Something not working?" = "遇到问题？";
 "Checks use a local VPN that may disconnect another VPN. No screen sharing or call." = "检查会使用本地 VPN，可能会断开其他 VPN。不会共享屏幕，也不会开始通话。";
+"Checks go through LocalDevVPN. No screen sharing or call." = "检查会通过 LocalDevVPN 进行。不会共享屏幕，也不会开始通话。";
 "See if this iPhone can be controlled" = "看看能否控制这台 iPhone";
 "Watch iOS Dive tap a target" = "看 iOS Dive 轻点一个目标";
 "If iOS stopped accepting this pairing" = "如果 iOS 不再接受当前配对";
@@ -433,6 +443,7 @@
 "Sign out" = "退出登录";
 "Remove pairing" = "移除配对";
 "Remove the pairing and local VPN?" = "要移除配对和本地 VPN 吗？";
+"Remove the pairing?" = "要移除配对吗？";
 "Skydive can’t control this iPhone until you pair again." = "重新配对之前，Skydive 无法控制这台 iPhone。";
 
 /* SettingsPage.swift, the names in KeyboardLayouts.json */
@@ -566,6 +577,7 @@
 "This iPhone is ready. Connect your account to use Skydive." = "这台 iPhone 已准备好。连接你的账户即可使用 Skydive。";
 "Allow microphone access for iOS Dive in Settings." = "请在“设置”中允许 iOS Dive 访问麦克风。";
 "Your iPhone is ready. The local VPN is off." = "你的 iPhone 已准备好。本地 VPN 已关闭。";
+"Your iPhone is ready." = "你的 iPhone 已准备好。";
 "Say what you need when the Home Screen appears." = "看到主屏幕后，说出你想做的事。";
 "Turn on Microphone, choose Share Entire Screen, then close the panel." = "打开“麦克风”，选择“共享整个屏幕”，然后关闭面板。";
 "Use any app while I work. Come back here to reply or stop." = "我操作时，你可以使用任何 App。想回复或停止，就回到这里。";
@@ -583,6 +595,7 @@
 "Start Skydive" = "启动 Skydive";
 "Setup uses a local VPN, which may disconnect yours." = "设置过程会使用本地 VPN，可能会断开你自己的 VPN。";
 "This check uses a local VPN, which may disconnect yours." = "此检查会使用本地 VPN，可能会断开你自己的 VPN。";
+"This copy reaches your iPhone through LocalDevVPN." = "这个版本通过 LocalDevVPN 连接你的 iPhone。";
 "%@ gets your screen and ElevenLabs your voice during a call." = "通话期间，%@ 会看到你的屏幕，ElevenLabs 会听到你的声音。";
 "OpenAI sees your screen and hears you during a call." = "通话期间，OpenAI 会看到你的屏幕，也会听到你的声音。";
 "Source code" = "源代码";

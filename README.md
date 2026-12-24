@@ -39,7 +39,9 @@ iOS Dive 直接运行在 iPhone 上，不需要电脑中转。它基于 PallavAg
 
 ## 开始使用
 
-需要：iOS 27 或更高版本的 iPhone、装有 Xcode 27.3 的 Mac，以及支持 Network Extension 的开发者团队（免费账户不行）。[构建步骤](Docs/Development.md)
+需要：iOS 27 或更高版本的 iPhone、装有 Xcode 27.3 的 Mac，以及付费的 Apple 开发者账户。[构建步骤](Docs/Development.md)
+
+**只有免费 Apple 账户？** 有一个不自带 VPN 的版本，配合 LocalDevVPN 或 Clash、sing-box 等使用，不需要 Mac，但签名每 7 天要更新一次。[免费账户安装步骤](Docs/zh-Hans/FreeAccount.md)
 
 1. 在可信的 Wi-Fi 下打开 App，轻点**配对这台 iPhone**，允许访问本地网络，再到“设置 → 隐私与安全性 → 开发者模式”中批准 iOS Dive。[没有“开发者模式”？](Docs/zh-Hans/Troubleshooting.md#no-developer-mode)
 2. 轻点**检查连接**，同意临时 VPN。iOS 需要时，App 会下载 20.5 MB 的 Apple 控制文件，并把设备信息发送给 Apple 以获得授权。登录前可以先**测试一次轻点**。

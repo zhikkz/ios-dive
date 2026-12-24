@@ -72,7 +72,7 @@ struct FlightGuide: View {
             return L("Independent app. Sign-in may say Codex.")
         }
         if complete { return L("You’ll approve the mic and screen before each call.") }
-        return L("Uses a local VPN, which may disconnect yours. ") + files
+        return (LocalRoute.borrowed ? L("Connects through LocalDevVPN. ") : L("Uses a local VPN, which may disconnect yours. ")) + files
     }
     var body: some View {
         GeometryReader { bounds in
@@ -209,6 +209,7 @@ struct FlightGuide: View {
             switch fault.fix {
             case .pair: button("Pair again", "repair", action: device.pair)
             case .appSettings: button("Open Settings", "settings.open", action: AppSettings.open)
+            case .openVPN: button("Open LocalDevVPN", "route.open", action: openRoute)
             case .signIn: accounts
             case .prepare where model.supportStep == .offer:
                 button("Try again", "prepare", action: model.prepareControls)
@@ -229,6 +230,11 @@ struct FlightGuide: View {
         } else {
             button("Finish setup", "finish", action: finish)
         }
+    }
+    /// The tap test doesn't start again by itself, so its message goes.
+    private func openRoute() {
+        LocalRoute.open()
+        device.dismissFault()
     }
     /// Either account is enough.
     @ViewBuilder private var accounts: some View {

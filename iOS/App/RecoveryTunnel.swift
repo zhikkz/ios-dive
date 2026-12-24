@@ -36,6 +36,14 @@ import Foundation
             session=nil
         }
         shared=false
+        if LocalRoute.borrowed {
+            guard await LocalRoute.ready() else {
+                try Task.checkCancellation()
+                throw FlightFault.routeOff.traced(LoopbackProbe.hasTunnel() ? "other VPN on":"no VPN")
+            }
+            shared=true
+            return
+        }
         let manager:NETunnelProviderManager
         do {
             let current=try await Self.existing()
@@ -108,6 +116,7 @@ import Foundation
         return true
     }
     func remove() async throws {
+        guard !LocalRoute.borrowed else {return}
         guard let current=try await Self.existing() else {return}
         if !Self.idle(current.connection) {
             current.connection.stopVPNTunnel()

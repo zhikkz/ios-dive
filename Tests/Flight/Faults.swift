@@ -65,6 +65,7 @@ import Foundation
         try guide()
         ports()
         await loopback()
+        try await borrowed()
         await plan()
         for key in ["flight.port","flight.port.boot"] {UserDefaults.standard.removeObject(forKey:key)}
         print("Passed \(count) failure, port and connection checks.")
@@ -139,6 +140,7 @@ import Foundation
         store.removePersistentDomain(forName:"flight.port.test")
         check(FlightPort.bootTime()>1_000_000_000,"boot time")
         check(LoopbackProbe.isVPN([100,64,0,2]) && LoopbackProbe.isVPN([10,8,0,2]) && LoopbackProbe.isVPN([192,168,9,2]),"VPN addresses")
+        check(LoopbackProbe.isTunnel([10,7,0,2]) && LoopbackProbe.isTunnel([10,7,1,1]) && !LoopbackProbe.isTunnel([192,0,0,6]) && !LoopbackProbe.isTunnel([]),"a borrowed VPN may use our address")
         check(!LoopbackProbe.isVPN([192,0,0,6]) && !LoopbackProbe.isVPN([10,7,0,2]) && !LoopbackProbe.isVPN([]),"system and own tunnels")
     }
 
@@ -147,6 +149,38 @@ import Foundation
         check(here,"an address that returns here")
         let bad=await LoopbackProbe.returns(to:"not an address")
         check(!bad,"no address")
+    }
+
+    /// A copy for a free account has no extension and waits for LocalDevVPN.
+    static func borrowed() async throws {
+        let folder=FileManager.default.temporaryDirectory.appending(path:"flight-\(UUID().uuidString)")
+        defer {try? FileManager.default.removeItem(at:folder)}
+        check(!LocalRoute.hasExtension(nil) && !LocalRoute.hasExtension(folder),"no extensions at all")
+        try FileManager.default.createDirectory(at:folder.appending(path:"Other.appex"),withIntermediateDirectories:true)
+        check(!LocalRoute.hasExtension(folder),"another extension")
+        try FileManager.default.createDirectory(at:folder.appending(path:"iOSDiveRoute.appex"),withIntermediateDirectories:true)
+        check(LocalRoute.hasExtension(folder),"our own extension")
+
+        var probes=0
+        func ready(_ limit:Double=8,tunnel:Bool=true,after:Int=1) async -> Bool {
+            probes=0
+            return await LocalRoute.ready(within:limit,tunnel:{tunnel},returns:{probes+=1;return probes>=after})
+        }
+        var ok=await ready()
+        check(ok && probes==1,"connected already")
+        ok=await ready(tunnel:false)
+        check(!ok && probes==0,"without a VPN nothing is sent to the network")
+        ok=await ready(after:2)
+        check(!ok && probes==1,"a VPN that doesn't return is told at once")
+        LocalRoute.asked=ProcessInfo.processInfo.systemUptime
+        ok=await ready(after:3)
+        check(ok && probes==3 && LocalRoute.asked==nil,"back from LocalDevVPN, it waits for the connection")
+        LocalRoute.asked=ProcessInfo.processInfo.systemUptime
+        ok=await ready(0.4,after:99)
+        check(!ok && (2...4).contains(probes),"and not for ever")
+        LocalRoute.asked=ProcessInfo.processInfo.systemUptime-31
+        check(!LocalRoute.waiting,"an old request is forgotten")
+        LocalRoute.asked=nil
     }
 
     static func plan() async {

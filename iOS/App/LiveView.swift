@@ -294,7 +294,7 @@ struct LiveView: View {
             if shouldCheck { return L("Check that iOS can open apps and handle taps before you sign in.") }
             if !model.signedIn { return L("This iPhone is ready. Connect your account to use Skydive.") }
             if micDenied { return L("Allow microphone access for iOS Dive in Settings.") }
-            if model.checked { return L("Your iPhone is ready. The local VPN is off.") }
+            if model.checked { return LocalRoute.borrowed ? L("Your iPhone is ready.") : L("Your iPhone is ready. The local VPN is off.") }
             return L("Say what you need when the Home Screen appears.")
         case .sharing: return L("Turn on Microphone, choose Share Entire Screen, then close the panel.")
         case .live: return L("Use any app while I work. Come back here to reply or stop.")
@@ -410,6 +410,8 @@ struct LiveView: View {
             primary("Open Settings", icon: "gearshape", id: "settings.open", perform: AppSettings.open)
         } else if interrupted, let fault = model.fault, fault.fix == .pair {
             primary("Pair again", icon: "link", id: "repair", perform: setup.pair)
+        } else if interrupted, let fault = model.fault, fault.fix == .openVPN {
+            primary("Open LocalDevVPN", icon: "arrow.up.right", id: "route.open", perform: LocalRoute.open)
         } else if !setup.paired {
             primary("Pair this iPhone", icon: "iphone", id: "pair", perform: setup.pair)
         } else if shouldCheck {
@@ -443,7 +445,9 @@ struct LiveView: View {
     }
     private var disclosure: some View {
         Group {
-            if idle && !setup.paired {
+            if LocalRoute.borrowed && idle && (!setup.paired || shouldCheck) {
+                Text("This copy reaches your iPhone through LocalDevVPN.")
+            } else if idle && !setup.paired {
                 Text("Setup uses a local VPN, which may disconnect yours.")
             } else if idle && shouldCheck {
                 Text("This check uses a local VPN, which may disconnect yours.")

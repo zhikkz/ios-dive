@@ -48,13 +48,22 @@ jobs:
           rustup toolchain install 1.95.0 --profile minimal
           rustup target add --toolchain 1.95.0 aarch64-apple-ios
           xcodebuild -downloadComponent MetalToolchain
+      - name: Copy for a free Apple account
+        # Before the other one, which then only adds its extension.
+        run: FLIGHT_FETCH_LOCKED=1 bash Tools/free-ipa.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: iOSDive-free
+          path: build/free/iOSDive-free.ipa
+          if-no-files-found: error
       - name: App without signing
         run: |
-          FLIGHT_FETCH_LOCKED=1 bash Tools/prepare.sh
+          bash Tools/prepare.sh
           xcodebuild -project build/TestFlight/src/iOSDive.xcodeproj -scheme iOSDive -configuration Release \
             -destination 'generic/platform=iOS' -derivedDataPath build/Derived CODE_SIGNING_ALLOWED=NO build > build/app.log 2>&1 \
             || { grep -E 'error:|BUILD FAILED' build/app.log | sort -u | head -40; exit 1; }
           app=build/Derived/Build/Products/Release-iphoneos/iOSDive.app
+          test -s "$app/PlugIns/iOSDiveRoute.appex/Info.plist"
           test -s "$app/zh-Hans.lproj/Localizable.strings"
           plutil -lint "$app"/zh-Hans.lproj/*.strings
       - name: Chinese screens
@@ -72,7 +81,7 @@ jobs:
           print(*max(found)[2:])')
           echo "$device with $runtime"
           FLIGHT_SIM_DEVICE="$device" FLIGHT_SIM_RUNTIME="$runtime" FLIGHT_SIM_LANGUAGE=zh-Hans FLIGHT_PREVIEW_PAUSE=6 \
-            bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-31 report
+            bash Tests/Flight/run.sh --preview guest paired prepare connect ready listening asking reply fault-24 fault-31 report
       - if: always()
         uses: actions/upload-artifact@v4
         with:

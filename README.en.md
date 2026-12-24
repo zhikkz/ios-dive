@@ -25,7 +25,9 @@ How each one works: [Smoothness](Docs/Smoothness.md).
 
 ## First call
 
-You need an iPhone with iOS 27 or later, a Mac with Xcode 27.3 and a developer team that supports Network Extensions. [Build it](Docs/Development.md), then:
+You need an iPhone with iOS 27 or later, a Mac with Xcode 27.3 and a paid Apple developer account. [Build it](Docs/Development.md), then follow the steps below.
+
+With a free Apple account, use [the copy without its own VPN](Docs/FreeAccount.md) together with LocalDevVPN, Clash or sing-box. It needs no Mac, but has to be signed again every 7 days.
 
 1. On trusted Wi-Fi tap **Pair this iPhone**, allow Local Network and approve iOS Dive in Settings → Privacy & Security → Developer Mode. [No Developer Mode?](Docs/Troubleshooting.md#no-developer-mode)
 2. Tap **Check connection** and approve the temporary VPN. If iOS needs Apple's control files, the app downloads 20.5 MB and sends Apple device details to approve them. Try **Test one tap** before signing in.

@@ -19,6 +19,10 @@ import UIKit
     func close()async->Bool {true}
     func remove()async throws {}
 }
+@MainActor enum LocalRoute {
+    static let borrowed=ProcessInfo.processInfo.arguments.contains("--test-borrowed")
+    static var asked:TimeInterval?
+}
 enum FlightPort {
     static let usual:UInt16=49152
     static func remembered()->UInt16? {nil}

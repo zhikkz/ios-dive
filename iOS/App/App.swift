@@ -54,10 +54,14 @@ struct FlightView: View {
     private var fault: FlightFault? { model.busy || model.pairing ? nil : model.fault }
     private var action: some View {
         Button(
-            model.repairSuggested || model.fault?.fix == .pair
+            model.fault?.fix == .openVPN ? "Open LocalDevVPN" : model.repairSuggested || model.fault?.fix == .pair
                 ? "Pair again" : model.paired ? "Test one tap" : "Pair this iPhone"
         ) {
-            if model.paired && !model.repairSuggested && model.fault?.fix != .pair { model.test() } else { model.pair() }
+            if model.fault?.fix == .openVPN {
+                // Coming back leaves this page as it was, ready for the tap.
+                LocalRoute.open()
+                model.dismissFault()
+            } else if model.paired && !model.repairSuggested && model.fault?.fix != .pair { model.test() } else { model.pair() }
         }.buttonStyle(FlightButton())
     }
     var body: some View {
@@ -121,7 +125,8 @@ struct FlightView: View {
                                 action
                                 Text(
                                     model.paired
-                                        ? "Stay on trusted Wi-Fi. This test uses a local VPN and may disconnect another VPN."
+                                        ? LocalRoute.borrowed ? "Stay on trusted Wi-Fi. This test goes through LocalDevVPN."
+                                            : "Stay on trusted Wi-Fi. This test uses a local VPN and may disconnect another VPN."
                                         : "Approve in iOS Settings. The pairing stays on this iPhone."
                                 )
                                 .font(.footnote).foregroundStyle(FlightPalette.detail).lineSpacing(2)

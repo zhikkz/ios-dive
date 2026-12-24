@@ -105,6 +105,18 @@ struct FaultSheet: View {
     }
 }
 
+extension LocalRoute {
+    /// Connects LocalDevVPN, which then opens iosdive:// to come back here.
+    static func open() {
+        guard let url = URL(string: "localdevvpn://enable?scheme=iosdive") else { return }
+        asked = ProcessInfo.processInfo.systemUptime
+        UIApplication.shared.open(url) { opened in
+            // Not installed. The guide says what else works.
+            if !opened { UIApplication.shared.open(FlightFault.routeOff.link) }
+        }
+    }
+}
+
 @MainActor enum AppSettings {
     static func open() {
         if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }

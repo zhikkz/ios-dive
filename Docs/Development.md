@@ -1,6 +1,6 @@
 # Development
 
-Use Xcode 27.3 with its iOS SDK, XcodeGen, Rust 1.95.0, Python 3 and a signing team supporting Network Extensions for both identifiers. For a first build on macOS from the repository root, run
+Use Xcode 27.3 with its iOS SDK, XcodeGen, Rust 1.95.0, Python 3 and a signing team supporting Network Extensions for both identifiers. For a free account see [below](#free-apple-account). For a first build on macOS from the repository root, run
 
 ```sh
 rustup toolchain install 1.95.0
@@ -12,6 +12,12 @@ open build/TestFlight/src/iOSDive.xcodeproj
 The script checks the WebRTC 159 binary download against SHA-256, stages the vendored Rust sources with the pinned lockfile and generates a physical iPhone project. Later builds use the local crate cache. Edit iOS sources, then rerun preparation. Generated files are disposable. Internal Flight type names and existing storage keys remain for compatibility.
 
 The identifiers in iOS/project.yml belong to this repository. To sign with your own team, change both of them and the matching provider in iOS/App/RecoveryTunnel.swift, then adjust the archive assertions and tests. Do not share signing keys, tokens or pairing material.
+
+## Free Apple account
+
+`bash Tools/prepare.sh --free` generates the project without `iOSDiveRoute` and without entitlements, and `bash Tools/free-ipa.sh` packs an unsigned copy. [How to install it](FreeAccount.md).
+
+`iOS/app.yml` has what both copies share. `project.yml` adds the extension, `free.yml` the link that LocalDevVPN uses to come back. There is no compile flag. `LocalRoute` in `FlightPort.swift` looks for the extension in the app that is running, so a copy whose extension a signing tool removed also works. Its owner then comes back from LocalDevVPN by hand.
 
 ## Adding a failure
 
@@ -31,7 +37,7 @@ Chinese follows Apple's own wording: 轻点, 设置, 通话, 配对, 你.
 
 - `make linux` runs the plain logic without a Mac: input policy, whole calls, stop words, loops, notices, receipts, startup, the route and the translations. It takes about a minute and needs Swift 6.2 or later and Python 3.
 - `make test` runs those and the parts that need Apple's frameworks on macOS. Run it before every release.
-- `.github/workflows/checks.yml` runs both, the Rust tests and an unsigned build for every push. It uses no secrets, no signing and no phone.
+- `.github/workflows/checks.yml` runs both, the Rust tests and an unsigned build for every push. It uses no secrets, no signing and no phone. It also packs the free copy, which each run keeps as iOSDive-free.
 - `make ui` creates a disposable iOS 27.2 simulator and exports screenshots under build/TestFlight. It uses local service doubles and never signs in.
 - `make extended` after preparation runs the remaining asset, application name, gesture timing, native preparation and native connection checks. Offline host tests require a populated Cargo cache.
 - `bash Tests/Flight/run.sh --preview fault-31 fault-42` captures any failure screen by its code.

@@ -31,10 +31,13 @@ iOS Dive 中的每个问题都有一个代码，例如 **MD-31**。App 会告诉
 
 iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的 VPN，直到通话结束，这期间访问 OpenAI 也就不会经过你的 VPN。
 
+[用免费 Apple 账户签名的版本](FreeAccount.md)不自带 VPN，必须有一个能做到下面这件事的 VPN。
+
 如果你的 VPN App 能把 `10.7.0.1` 指回这台 iPhone，iOS Dive 会发现这一点，直接使用它，并让你的 VPN 保持连接。你不需要在 iOS Dive 中更改任何内容。这时报告中会显示 `Route: your VPN`。
 
 | App | 设置 |
 |---|---|
+| LocalDevVPN | 不用设置。它只做这一件事，所以访问 AI 服务时不经过 VPN（[来源](https://github.com/jkcoxson/LocalDevVPN)） |
 | sing-box 1.12 或更高版本 | 在 `tun` 入站中加入 `"loopback_address": ["10.7.0.1"]`（[文档](https://sing-box.sagernet.org/configuration/inbound/tun/)） |
 | Clash Mi 和其他 mihomo App | 在 `tun:` 下加入 `loopback-address: [10.7.0.1]`（[示例](https://github.com/StikDebug/StikDebug/blob/main/loopback.yaml)） |
 | Surge 5.23 或更高版本 | 在增强模式（Enhanced Mode）下，将 `10.7.0.1/32` 加入 `tun-included-routes`，并在 `[IP Rewrite]` 下加入 `10.7.0.1 = reflect`（[文档](https://manual.nssurge.com/features/ip-rewrite.html)） |
@@ -186,6 +189,22 @@ iOS Dive 无法确认 iOS Dive Local 已经关闭。
 
 1. 在“设置 → 通用 → VPN 与设备管理 → VPN”中关闭 iOS Dive Local。
 2. 回到这里，再试一次。
+
+### MD-24
+
+**请连接 LocalDevVPN**
+
+这个版本的 iOS Dive 不自带 VPN，需要通过 LocalDevVPN 连接这台 iPhone。
+
+1. 轻点“打开 LocalDevVPN”。它会自动连接，然后带你回到这里。
+2. 第一次使用时，请自己打开 LocalDevVPN，轻点 Connect（连接）并允许添加 VPN。
+3. 如果想保留你自己的 VPN，请让它把 `10.7.0.1` 指回这台 iPhone。见[让你自己的 VPN 保持连接](#keep-your-own-vpn)。
+
+只有[用免费 Apple 账户签名的版本](FreeAccount.md)才会出现这个提示。Apple 只允许付费团队签名 VPN，所以 LocalDevVPN 本身也不能用免费账户重签。
+
+2026 年 12 月，Apple 把 LocalDevVPN 从 App Store 下架了。以前下载过的话，仍然可以在 App Store 的已购项目里重新下载。没有下载过，请改用[能做到同样事情的 VPN App](#keep-your-own-vpn)。请不要修改 LocalDevVPN 里的地址，iOS Dive 只使用 `10.7.0.1`。
+
+报告中的 `no VPN` 表示没有连接任何 VPN，`other VPN on` 表示你的 VPN 没有把 `10.7.0.1` 指回来。
 
 <a id="opening-controls"></a>
 
@@ -517,7 +536,7 @@ iOS Dive 停止时，这台 iPhone 处于离线状态。
 iOS Dive 无法与 OpenAI 开始或保持通话。App 会显示原因。
 
 1. 检查网络连接，然后再试一次。
-2. 如果你平时使用 VPN，它在这次通话中被 iOS Dive Local 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。
+2. 如果你平时使用 VPN，它在这次通话中被本地 VPN 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。
 
 这种接入方式不是官方提供的，所以 OpenAI 随时可能更改它。账户被拒绝时会显示 [MD-76](#md-76)。
 

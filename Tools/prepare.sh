@@ -1,6 +1,13 @@
 #!/bin/bash
+# Changed for iOS Dive. See NOTICE.
+# With --free, a copy that a free Apple account can sign. See Docs/Development.md.
 set -euo pipefail
 cd "$(dirname "$0")/.."
+case "${1:-}" in
+    "") spec=project.yml ;;
+    --free) spec=free.yml ;;
+    *) echo 'Usage: bash Tools/prepare.sh [--free]' >&2; exit 2 ;;
+esac
 repo="$PWD"
 d="$repo/build/TestFlight"
 src="$d/src"
@@ -10,7 +17,7 @@ mkdir -p "$src" "$d/engine"
 rsync -a --delete iOS/App/ "$src/App/"
 rsync -a --delete iOS/Route/ "$src/Route/"
 rsync -a --delete --exclude .build --exclude .swiftpm iOS/Voice/ "$src/Voice/"
-cp iOS/{project.yml,Flight.entitlements} "$src/"
+cp iOS/{app.yml,project.yml,free.yml,Flight.entitlements} "$src/"
 ln -sfn "$repo/build/SDK/WebRTC.xcframework" "$src/WebRTC.xcframework"
 rsync -a --delete "$vendor/" "$d/engine/"
 cd "$d/engine/RoamRun/RoamRunDevice"
@@ -37,4 +44,4 @@ if [[ "${FLIGHT_FETCH_LOCKED:-0}" == 1 ]]; then
 fi
 IPHONEOS_DEPLOYMENT_TARGET=27.0 CARGO_TARGET_DIR="$d/runtime" cargo build --locked --offline --release --target aarch64-apple-ios >"$d/flight-core.log" 2>&1 || { tail -22 "$d/flight-core.log";exit 1; }
 cp "$d/runtime/aarch64-apple-ios/release/libroamrun_device.a" "$src/"
-cd "$src"; xcodegen generate >/dev/null
+cd "$src"; xcodegen generate --spec "$spec" >/dev/null

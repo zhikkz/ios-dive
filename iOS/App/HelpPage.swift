@@ -39,7 +39,9 @@ struct HelpPage: View {
                 HelpTopic(title: "Signing in", icon: "person.fill", hue: .rose,
                     words: "Tap Connect ChatGPT once the controls are verified. Safari may show Codex, because this independent app uses an experimental sign-in. No Skydive in your plan? Tap Use OpenRouter instead.")
                 HelpTopic(title: "Your own VPN", icon: "lock.shield.fill", hue: .lilac,
-                    words: "iOS runs one VPN at a time, so iOS Dive Local replaces yours during a call. Reconnect yours afterward if needed. If your VPN app can return 10.7.0.1 to this iPhone, iOS Dive uses it instead and leaves it connected. Clash, sing-box and Surge support this. Fix a problem has the setting.")
+                    words: LocalRoute.borrowed
+                        ? "This copy has no VPN of its own, so keep LocalDevVPN connected during a call. iOS runs one VPN at a time. To keep yours on instead, let it return 10.7.0.1 to this iPhone. Clash, sing-box and Surge support this. Fix a problem has the setting."
+                        : "iOS runs one VPN at a time, so iOS Dive Local replaces yours during a call. Reconnect yours afterward if needed. If your VPN app can return 10.7.0.1 to this iPhone, iOS Dive uses it instead and leaves it connected. Clash, sing-box and Surge support this. Fix a problem has the setting.")
                 HelpTopic(title: "Cellular data", icon: "cellularbars", hue: .sky,
                     words: "iOS opens controls on Wi-Fi or in Airplane Mode, not on cellular alone. When asked, turn on Airplane Mode for a moment, then turn it off again. The call keeps working on cellular.")
             }

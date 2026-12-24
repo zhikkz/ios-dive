@@ -35,7 +35,7 @@ import AVFAudio
     /// What happens by itself once the last try has closed.
     private enum Follow {case retry, prepare, start}
     private var follow:Follow?
-    private var tries=0, prepared=false, resume=false
+    private var tries=0, prepared=false, resume=false, wanted=false
     /// A process iOS named as in front while this app was active.
     private var stranger:Int32?
     private var rejoins=0, spoken=0
@@ -218,6 +218,8 @@ import AVFAudio
     /// The owner came back after sorting out what stopped setup.
     private func again(_ fault:FlightFault){
         guard app.isProtectedDataAvailable,PairStore.present else {return}
+        // Back from LocalDevVPN within moments: go on with the call itself.
+        if fault == .routeOff,wanted,signedIn,LocalRoute.waiting {start();return}
         let install=fault.fix == .prepare, count=tries
         fresh();tries=count+1
         begin(test:true,prepare:install)
@@ -231,7 +233,7 @@ import AVFAudio
     private func begin(test:Bool,prepare:Bool=false){
         let id=UUID(),route=RecoveryTunnel(),control=FlightDriver(),path=FlightPath()
         ticket=id;tunnel=route;driver=control;link=path
-        checking=test;checked=false;restoreData=false
+        checking=test;checked=false;restoreData=false;wanted = !test
         preparing=prepare;installedHere=false
         if test {readyForLogin=false}
         supportStep = prepare ? .checking : .idle
@@ -310,7 +312,7 @@ import AVFAudio
                 if preparing && problem == .panelOpen {problem = .paused}
                 if problem == .pairingRejected {needsPairing=true;path.mark("pairing-rejected")}
                 let setup=preparing || (40...59).contains(problem.code)
-                if setup || problem.fix != .retry {readyForLogin=false}
+                if setup || (problem.fix != .retry && problem.fix != .openVPN) {readyForLogin=false}
                 if problem.passes,tries<3,app.applicationState == .active {tries+=1;follow = .retry}
                 finish(problem,code:setup ? "setup-stopped" : (knownPhase=="connected" ? "context-unavailable":"connection-failed"))
             }

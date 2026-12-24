@@ -7,7 +7,7 @@ iOS Dive is an independent open-source app that you build yourself. It has no se
 ## Before a call
 
 - Your pairing and your sign-in or OpenRouter key stay in the iPhone's Keychain.
-- The local VPN connects only to developer services on this iPhone. It can disconnect another VPN until the call ends. **Test one tap** sends neither your screen nor your voice anywhere.
+- The local VPN connects only to developer services on this iPhone. It can disconnect another VPN until the call ends. A copy for a free Apple account uses LocalDevVPN or your own VPN app for this instead. **Test one tap** sends neither your screen nor your voice anywhere.
 - If Apple's control files are missing, setup downloads them from a community mirror on GitHub, or from jsDelivr if GitHub can't be reached. Both see the download request. The app checks the files and sends identifiers of this iPhone to Apple, which has to approve them.
 - With **Speak replies** on, an English voice is downloaded once from Hugging Face, unless your iPhone is set to Chinese. Then the phone's own voices are used. What is read out isn't sent to anyone.
 

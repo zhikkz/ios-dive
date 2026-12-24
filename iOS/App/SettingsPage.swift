@@ -67,7 +67,8 @@ struct SettingsPage: View {
             }
             if paired {
                 FlightSection(title: "Something not working?",
-                    footer: "Checks use a local VPN that may disconnect another VPN. No screen sharing or call.") {
+                    footer: LocalRoute.borrowed ? "Checks go through LocalDevVPN. No screen sharing or call."
+                        : "Checks use a local VPN that may disconnect another VPN. No screen sharing or call.") {
                     Step(title: "Check connection", note: "See if this iPhone can be controlled", icon: "antenna.radiowaves.left.and.right",
                         hue: .sky, id: "check") { go(.check) }
                     Step(title: "Test one tap", note: "Watch iOS Dive tap a target", icon: "hand.tap.fill", hue: .lilac, id: "test") { go(.test) }
@@ -309,7 +310,7 @@ private struct SettingsPrivacy: View {
                     FlightRow(title: "Remove pairing", icon: "trash.fill", hue: .rose)
                 }
                 .buttonStyle(RowButton()).accessibilityIdentifier("flight.forget")
-                .confirmationDialog("Remove the pairing and local VPN?", isPresented: $removing, titleVisibility: .visible) {
+                .confirmationDialog(Text(LocalRoute.borrowed ? "Remove the pairing?" : "Remove the pairing and local VPN?"), isPresented: $removing, titleVisibility: .visible) {
                     Button("Remove pairing", role: .destructive, action: forget)
                 } message: {
                     Text("Skydive can’t control this iPhone until you pair again.")

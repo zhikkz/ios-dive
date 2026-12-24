@@ -23,10 +23,13 @@ One other project [reports](https://github.com/barismd/BariStore/blob/main/docs/
 
 iOS runs one VPN at a time. iOS Dive Local normally replaces yours until the session ends, and OpenAI is then reached without it.
 
+A [copy for a free Apple account](FreeAccount.md) has no VPN of its own and always needs one that does this.
+
 If your VPN app can return `10.7.0.1` to this iPhone, iOS Dive notices, uses it and leaves your VPN connected. You don’t have to change anything in iOS Dive. The report then says `Route: your VPN`.
 
 | App | Setting |
 |---|---|
+| LocalDevVPN | None. It does only this, so your AI service is reached without a VPN ([source](https://github.com/jkcoxson/LocalDevVPN)) |
 | sing-box 1.12 or later | Add `"loopback_address": ["10.7.0.1"]` to the `tun` inbound ([documentation](https://sing-box.sagernet.org/configuration/inbound/tun/)) |
 | Clash Mi and other mihomo apps | Add `loopback-address: [10.7.0.1]` under `tun:` ([example](https://github.com/StikDebug/StikDebug/blob/main/loopback.yaml)) |
 | Surge 5.23 or later | In Enhanced Mode, add `10.7.0.1/32` to `tun-included-routes` and `10.7.0.1 = reflect` under `[IP Rewrite]` ([documentation](https://manual.nssurge.com/features/ip-rewrite.html)) |
@@ -172,6 +175,22 @@ iOS Dive couldn’t confirm that iOS Dive Local is off.
 
 1. In Settings → General → VPN & Device Management → VPN, turn off iOS Dive Local.
 2. Come back and try again.
+
+### MD-24
+
+**Connect LocalDevVPN**
+
+This copy of iOS Dive has no VPN of its own. It reaches this iPhone through LocalDevVPN.
+
+1. Tap Open LocalDevVPN. It connects and brings you back here.
+2. The first time, open LocalDevVPN yourself, tap Connect and allow the VPN.
+3. To keep your own VPN on, let it return `10.7.0.1` to this iPhone. See [Keep your own VPN](#keep-your-own-vpn).
+
+Only a [copy for a free Apple account](FreeAccount.md) shows this. Apple lets only paid teams sign a VPN, and that includes signing LocalDevVPN itself.
+
+Apple removed LocalDevVPN from the App Store in December 2026. If you had it before, you can still download it again from your purchases in the App Store. Otherwise use one of the [VPN apps that can do the same](#keep-your-own-vpn). Keep LocalDevVPN’s own addresses as they are: iOS Dive always uses `10.7.0.1`.
+
+In the report, `no VPN` means that none is connected, and `other VPN on` that yours doesn’t return `10.7.0.1`.
 
 ## Opening controls
 
@@ -495,7 +514,7 @@ To use a VPN during a call, see [Keep your own VPN](#keep-your-own-vpn).
 iOS Dive couldn’t start or keep a session with OpenAI. The app shows the reason.
 
 1. Check your internet connection and try again.
-2. If you normally use a VPN, iOS Dive Local replaced it for this call. Open the guide from Details to share one VPN instead.
+2. If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead.
 
 The integration is unofficial, so OpenAI can change it at any time. A declined account is [MD-76](#md-76).
 

@@ -4,7 +4,7 @@ import Foundation
 /// A failure the owner can act on. The code is stable: it appears on screen, in
 /// the copied report and in Docs/Troubleshooting.md. Never reuse a number.
 struct FlightFault: Error, Equatable, Sendable {
-    enum Fix: Equatable, Sendable { case retry, pair, prepare, appSettings, signIn, none }
+    enum Fix: Equatable, Sendable { case retry, pair, prepare, appSettings, signIn, openVPN, none }
     let code: Int
     let title: String
     /// What happened, in one or two sentences.
@@ -29,7 +29,7 @@ struct FlightFault: Error, Equatable, Sendable {
     /// here needs the owner, repeats an input or writes to iOS without a check.
     var passes: Bool { [21, 22, 31, 35, 36, 37, 39, 42, 44, 45, 46, 49, 51, 60, 61, 64].contains(code) }
     /// Waits for something the owner does elsewhere. Coming back is the retry.
-    var awaitsReturn: Bool { [38, 40, 41, 52, 61].contains(code) }
+    var awaitsReturn: Bool { [24, 38, 40, 41, 52, 61].contains(code) }
     func traced(_ text: String) -> Self {
         var copy = self
         copy.trace = text
@@ -90,6 +90,13 @@ extension FlightFault {
         message: "iOS Dive couldn’t confirm that iOS Dive Local is off.",
         steps: ["In Settings → General → VPN & Device Management → VPN, turn off iOS Dive Local.",
                 "Come back and try again."])
+    /// Only in a copy without our own VPN extension. See LocalRoute.
+    static let routeOff = Self(code: 24, title: "Connect LocalDevVPN",
+        message: "This copy of iOS Dive has no VPN of its own. It reaches this iPhone through LocalDevVPN.",
+        steps: ["Tap Open LocalDevVPN. It connects and brings you back here.",
+                "The first time, open LocalDevVPN yourself, tap Connect and allow the VPN.",
+                "To keep your own VPN on, let it return 10.7.0.1 to this iPhone. Open the guide from Details."],
+        fix: .openVPN)
 
     // MARK: 30–39 Opening controls
     static let cellular = Self(code: 30, title: "Start once without cellular",
@@ -223,7 +230,7 @@ extension FlightFault {
     static func service(_ message: String, by name: String = "Skydive") -> Self {
         Self(code: 73, title: L("Couldn’t reach %@", name), message: message,
              steps: ["Check your internet connection and try again.",
-                     "If you normally use a VPN, iOS Dive Local replaced it for this call. Open the guide from Details to share one VPN instead."])
+                     "If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead."])
     }
     static func account(_ message: String, at name: String = "ChatGPT") -> Self {
         Self(code: 74, title: L("%@ needs attention", name), message: message, fix: .signIn)
@@ -269,7 +276,7 @@ extension FlightFault {
 
     /// Every fixed entry, for tests and for checking the guide.
     static let all: [Self] = [.localNetwork, .pairWiFi, .pairTimeout, .pairDeclined, .pairLocked, .pairSaved, .pairSetup,
-        .vpnPermission, .vpnStart, .vpnLost, .vpnStop,
+        .vpnPermission, .vpnStart, .vpnLost, .vpnStop, .routeOff,
         .cellular, .notFound, .occupied, .pairingRejected, .identity, .verification, .tunnel, .services, .locked, .internalProblem,
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,

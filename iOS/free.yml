@@ -1,0 +1,12 @@
+# The app for a free Apple account: Tools/prepare.sh --free
+# Apple lets only paid teams sign a VPN extension, so this copy has none and no
+# entitlement. It goes through LocalDevVPN instead. See LocalRoute in FlightPort.swift.
+include: [app.yml]
+targets:
+  iOSDive:
+    info:
+      properties:
+        # LocalDevVPN opens iosdive:// to bring the owner back.
+        CFBundleURLTypes:
+          - CFBundleURLName: $(PRODUCT_BUNDLE_IDENTIFIER)
+            CFBundleURLSchemes: [iosdive]

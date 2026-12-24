@@ -142,6 +142,8 @@ if [[ "$mode" == preview ]]; then
             report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
             *) args+=(--test-paired --test-signed-in) ;;
         esac
+        # A copy for a free account, which has no VPN of its own.
+        if [[ "$state" == fault-24 ]]; then args+=(--test-borrowed); fi
         if [[ -n "${FLIGHT_SIM_LANGUAGE:-}" ]]; then args+=(-AppleLanguages "($FLIGHT_SIM_LANGUAGE)"); fi
         xcrun simctl launch --terminate-running-process "$sim" local.divelab.uitest.flight "${args[@]}" >>launch.log
         sleep "${FLIGHT_PREVIEW_PAUSE:-2}"

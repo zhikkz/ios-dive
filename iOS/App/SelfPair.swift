@@ -201,7 +201,13 @@ import UIKit
 /// for work a person started. iOS shows it with progress and a Stop button.
 @MainActor private final class PairingHold {
     static let limit = 240
-    private static let identifier = (Bundle.main.bundleIdentifier ?? "") + ".pairing.session"
+    /// As the app declares it. A signing tool can change the bundle identifier
+    /// and leave the declaration as it was.
+    private static let identifier: String = {
+        let declared = Bundle.main.object(forInfoDictionaryKey: "BGTaskSchedulerPermittedIdentifiers") as? [String]
+        let prefix = declared?.first { $0.hasSuffix(".pairing.*") }?.dropLast()
+        return (prefix.map(String.init) ?? (Bundle.main.bundleIdentifier ?? "") + ".pairing.") + "session"
+    }()
     // iOS ends the app if one identifier is registered twice, so ask only once.
     private static var registered: Bool?
     private static weak var current: PairingHold?

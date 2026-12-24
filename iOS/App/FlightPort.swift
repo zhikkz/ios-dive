@@ -136,9 +136,10 @@ enum LoopbackProbe {
     /// iOS keeps tunnels of its own. Most have no IPv4 address, and the rest use
     /// 192.0.0.0/24, which is reserved for translating IPv4 on cellular.
     static func hasVPN() -> Bool { tunnels().contains(where: isVPN) }
-    static func isVPN(_ address: [UInt8]) -> Bool {
-        address.count == 4 && Array(address.prefix(3)) != [192, 0, 0] && address != [10, 7, 0, 2]
-    }
+    static func isVPN(_ address: [UInt8]) -> Bool { isTunnel(address) && address != [10, 7, 0, 2] }
+    /// Any VPN, also one that uses the same address as our own.
+    static func hasTunnel() -> Bool { tunnels().contains(where: isTunnel) }
+    static func isTunnel(_ address: [UInt8]) -> Bool { address.count == 4 && Array(address.prefix(3)) != [192, 0, 0] }
 
     private static func tunnels() -> [[UInt8]] {
         var head: UnsafeMutablePointer<ifaddrs>?
@@ -197,6 +198,36 @@ enum LoopbackProbe {
     }
     private static func name(_ address: inout sockaddr_in, _ use: (UnsafeMutablePointer<sockaddr>) -> Int32) -> Int32 {
         withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1, use) }
+    }
+}
+
+/// Apple lets only paid teams sign a VPN extension. A copy signed with a free
+/// account comes without ours and borrows a VPN the owner already runs:
+/// LocalDevVPN, or any other that returns 10.7.0.1 to this phone.
+@MainActor enum LocalRoute {
+    /// Decided by what is really in the app, because a signing tool can also
+    /// remove the extension.
+    static let borrowed = !hasExtension(Bundle.main.builtInPlugInsURL)
+    nonisolated static func hasExtension(_ plugins: URL?) -> Bool {
+        guard let plugins else { return false }
+        return FileManager.default.fileExists(atPath: plugins.appending(path: "iOSDiveRoute.appex").path)
+    }
+
+    /// When the owner last went to LocalDevVPN from here.
+    static var asked: TimeInterval?
+    static var waiting: Bool { asked.map { ProcessInfo.processInfo.systemUptime - $0 < 30 } ?? false }
+
+    /// LocalDevVPN sends the owner back after a second, often before it is
+    /// connected. Only then is it worth waiting. Without a VPN nothing is sent,
+    /// so 10.7.0.1 is never looked for on the Wi-Fi network.
+    static func ready(within limit: Double = 8, tunnel: () -> Bool = LoopbackProbe.hasTunnel,
+                      returns: () async -> Bool = { await LoopbackProbe.returns() }) async -> Bool {
+        let end = ProcessInfo.processInfo.systemUptime + (waiting ? limit : 0)
+        while true {
+            if tunnel(), await returns() { asked = nil; return true }
+            guard ProcessInfo.processInfo.systemUptime < end else { return false }
+            do { try await Task.sleep(for: .milliseconds(150)) } catch { return false }
+        }
     }
 }
 

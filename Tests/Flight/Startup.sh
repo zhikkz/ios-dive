@@ -10,7 +10,7 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
+enum Scenario:CaseIterable { case staleFront, vpnOff, vpnSlow, vpnOffCheck, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
@@ -75,6 +75,7 @@ enum FlightPort {
         return Data([43])
     }
 }
+@MainActor enum LocalRoute {static var waiting=false}
 enum SessionNotices {static func requestIfNeeded()async{}}
 struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class FlightDriver {
@@ -164,13 +165,15 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     func start(service:UInt16)async throws {
         trace.append("route")
         if scenario == .routeFails {throw FlightFault.vpnStart}
+        // LocalDevVPN is off at first, in a copy without our own extension.
+        if [.vpnOff,.vpnSlow,.vpnOffCheck].contains(scenario),trace.filter({$0=="route"}).count==1 {throw FlightFault.routeOff}
     }
 }
 @MainActor final class Startup {
     var app=MockApp(), phase:State = .idle, signedIn = scenario != .signedOut, brain=Brain.skydive, signingIn=false, pending=false
     var checking=false,checked=false,restoreData=false,link:FlightPath?,connector:FlightConnector?
     enum Follow {case retry, prepare, start}
-    var follow:Follow?,tries=0,prepared=false,resume=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,ask:Int?
+    var follow:Follow?,tries=0,prepared=false,resume=false,wanted=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,ask:Int?
     var needsPairing=false, installedHere=false,preparing=false,readyForLogin=false,supportStep:SupportStep = .idle
     var retiredReads=[String:Int](),recoveryCount=0
     var ticket=UUID(), tunnel:RecoveryTunnel?, driver:FlightDriver?
@@ -185,6 +188,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     func present(_ id:UUID){trace.append("present");watchdog?.cancel()}
     func finish(_ problem:FlightFault?,code:String){fault=problem;audit(code);watchdog?.cancel()}
     func stop(){finish(nil,code:"stop")}
+    func back(){phase = .idle;if let fault,fault.awaitsReturn {again(fault)}}
 SWIFT
 sed -n '/^    func start(){/,/^    private func present(_ id:UUID){/p' iOS/App/FlightLive.swift | sed '$d' >> "$swiftfile"
 echo '}' >> "$swiftfile"
@@ -215,7 +219,7 @@ cat >> "$swiftfile" <<'SWIFT'
                 precondition(trace.isEmpty) // Cannot install without a previous offer.
                 c.supportStep = .offer
                 c.prepareControls()
-            } else if [.goodCheck,.missing,.staleImage,.ambiguousImage].contains(s) {
+            } else if [.goodCheck,.missing,.staleImage,.ambiguousImage,.vpnOffCheck].contains(s) {
                 c.signedIn=false
                 c.checkConnection()
             } else {c.start()}
@@ -224,6 +228,15 @@ cat >> "$swiftfile" <<'SWIFT'
                 c.call?.cancel()
             }
             await c.call?.value
+            if [.vpnOff,.vpnSlow,.vpnOffCheck].contains(s) {
+                // Only the owner can connect it, so nothing happens until they return.
+                precondition(c.fault==FlightFault.routeOff && c.follow == nil && c.tries==0 && !trace.contains("open"))
+                c.readyForLogin=true
+                LocalRoute.waiting = s != .vpnSlow
+                c.back()
+                await c.call?.value
+                precondition(c.fault==nil,"\(s)")
+            }
             precondition(c.needsPairing == (s == .rejectedPair))
             // Setup tries again by itself for what often passes, never for
             // what needs the owner, and not after it was cancelled.
@@ -285,6 +298,13 @@ cat >> "$swiftfile" <<'SWIFT'
                 // iOS says this app is active, so a lookup that insists on
                 // another one doesn't stop the call.
                 precondition(trace.last=="present" && c.stranger==77 && c.link?.stages.contains("front-differs")==true && c.fault==nil)
+            } else if s == .vpnOff {
+                // Straight back into the call they had asked for.
+                precondition(trace == ["opening","pairing","route","connection-failed","opening","pairing","route","open","connected","context","present"])
+                precondition(c.readyForLogin && !c.checking)
+            } else if s == .vpnSlow || s == .vpnOffCheck {
+                // Later, or without a call, only the check. A call never starts by surprise.
+                precondition(!trace.contains("present") && trace.last=="check-passed" && c.checked)
             } else if s == .good {
                 precondition(trace == ["opening","pairing","route","open","connected","context","present"])
             } else {
