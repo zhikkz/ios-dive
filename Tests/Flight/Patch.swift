@@ -74,16 +74,18 @@ import Foundation
                 blink.cursor = true
                 check(!renamed(base, blink), "a cursor in the title, \(place)")
                 check(share(base, blink) < 0.03, "a cursor on the page, \(place)")
-                // A new message under the same name.
+                // New messages under the same name. Two short ones are about 2% of the page,
+                // and it is still the same chat, so only many of them count as a change.
                 var longer = base
-                longer.lines = ["See you at eight?", "Yes!", "I can bring drinks"]
-                check(!renamed(base, longer), "a new message in the title, \(place)")
-                check(share(base, longer) > 0.03, "two new messages on the page, \(place)")
+                longer.lines = ["See you at eight?", "Yes!", "I can bring drinks", "Great, see you there then", "Anna asks for the address", "It is the house on the corner", "Thanks, on my way"]
+                check(!renamed(base, longer), "new messages in the title, \(place)")
+                check(share(base, longer) > 0.03, "six new messages on the page, \(place)")
                 // So alike that either answer will do. Only for the log.
                 print(place, "Anna/Anne \(renamed(called("Anna"), called("Anne")))", "王伟/王磊 \(renamed(called("王伟"), called("王磊")))",
-                      String(format: "two messages %.3f, name alone %.4f", share(base, longer), share(base, called("Boss"))))
+                      String(format: "six messages %.3f, name alone %.4f", share(base, longer), share(base, called("Boss"))))
             }
         }
+        fflush(stdout)
         guard failed.isEmpty else { fatalError("Failed: " + failed.joined(separator: "; ")) }
         print("Passed \(count) comparisons of drawn chats.")
     }
