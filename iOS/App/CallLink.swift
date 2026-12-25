@@ -24,11 +24,15 @@ extension CallWay {
             let linked = [.connected, .completed].contains(peer.iceConnectionState), spent = ProcessInfo.processInfo.systemUptime - began
             guard spent < Self.patience(linked: linked, last: last) else { return }
             if !linked, spent >= Self.lead, !spots.isEmpty {
-                for spot in spots { peer.add(RTCIceCandidate(sdp: spot.line, sdpMLineIndex: Int32(spot.section), sdpMid: spot.mid)) { _ in } }
+                Self.join(peer, spots)
                 spots = []
             }
             try await Task.sleep(for: .milliseconds(25))
         }
+    }
+
+    private static func join(_ peer: RTCPeerConnection, _ spots: [Spot]) {
+        for spot in spots { peer.add(RTCIceCandidate(sdp: spot.line, sdpMLineIndex: Int32(spot.section), sdpMid: spot.mid)) { _ in } }
     }
 
     /// How the attempt went, without addresses.
@@ -48,14 +52,19 @@ extension CallWay {
         return Self.note(self, offered: Self.offered(in: answer), tries: tries, state: [ice, relay?.note ?? ""])
     }
     private static func tries(in all: [String: RTCStatistics], relay: Int?) -> [Try] {
-        all.values.filter { $0.type == "candidate-pair" }.sorted { $0.id < $1.id }.compactMap { pair in
+        // A pair can carry the call before the other end has agreed to it.
+        let chosen = Set(all.values.filter { $0.type == "transport" }.compactMap { $0.values["selectedCandidatePairId"] as? String })
+        return all.values.filter { $0.type == "candidate-pair" }.sorted { $0.id < $1.id }.compactMap { pair in
             guard let near = all[pair.values["localCandidateId"] as? String ?? ""]?.values,
                   let far = all[pair.values["remoteCandidateId"] as? String ?? ""]?.values,
                   let port = far["port"] as? Int else { return nil }
             func count(_ name: String) -> Int { (pair.values[name] as? NSNumber)?.intValue ?? 0 }
+            // From the inner network, only the relay can be reached.
+            let inner = (near["address"] as? String ?? near["ip"] as? String ?? "").hasPrefix("127.")
+            if inner, port != relay, count("responsesReceived") == 0 { return nil }
             return Try(network: port == relay ? "proxy" : near["networkType"] as? String ?? "", kind: far["protocol"] as? String ?? "", port: port,
                        asked: count("requestsSent"), answered: count("responsesReceived"),
-                       used: pair.values["nominated"] as? Bool == true && pair.values["state"] as? String == "succeeded")
+                       used: chosen.contains(pair.id))
         }
     }
 

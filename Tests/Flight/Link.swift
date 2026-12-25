@@ -74,7 +74,7 @@ import WebRTC
         precondition(plain.open && plain.note.hasPrefix("way open · offered ") && plain.note.contains(" used") && !plain.addresses.contains("127.0.0.1"))
 
         let relayed = try await call(.proxy, proxy: proxy)
-        precondition(relayed.open && relayed.note.contains("proxy tcp") && relayed.note.contains(" used") && relayed.note.hasSuffix("proxy connected"))
+        precondition(relayed.open && relayed.note.range(of: #"proxy tcp \d+/\d+ used"#, options: .regularExpression) != nil && relayed.note.hasSuffix("proxy connected"), relayed.note)
 
         // Both work, so the call stays off the relay.
         let direct = try await call(.open, proxy: proxy)
@@ -90,7 +90,7 @@ import WebRTC
         precondition(!inside.open && inside.addresses == [vpn] && inside.note.contains("vpn udp"), "\(inside.addresses.count)")
         // A VPN that swallows both, with a proxy that carries the call anyway.
         let rescued = try await call(.vpn, proxy: proxy, mute: true)
-        precondition(rescued.open && Set(rescued.addresses) == [vpn, "127.0.0.1"] && rescued.note.contains("proxy tcp") && rescued.note.contains(" used"))
+        precondition(rescued.open && Set(rescued.addresses) == [vpn, "127.0.0.1"] && rescued.note.range(of: #"proxy tcp \d+/\d+ used"#, options: .regularExpression) != nil && !rescued.note.contains("other "), rescued.note)
         print("Passed WebRTC on every network, inside a VPN and through a proxy")
     }
 }
