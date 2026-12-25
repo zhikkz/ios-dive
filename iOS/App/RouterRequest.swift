@@ -35,11 +35,15 @@ extension RouterSetup {
     }
     /// Sound as a file that every server can open.
     static func wave(_ sound: Data, rate: UInt32 = 16_000) -> Data {
-        func small(_ value: UInt16) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
-        func long(_ value: UInt32) -> Data { withUnsafeBytes(of: value.littleEndian) { Data($0) } }
         let size = UInt32(sound.count)
-        return Data("RIFF".utf8) + long(36 + size) + Data("WAVEfmt ".utf8) + long(16) + small(1) + small(1) + long(rate) + long(rate * 2)
-            + small(2) + small(16) + Data("data".utf8) + long(size) + sound
+        var file = Data()
+        func name(_ text: String) { file.append(contentsOf: text.utf8) }
+        func small(_ values: UInt16...) { for value in values { withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) } } }
+        func long(_ values: UInt32...) { for value in values { withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) } } }
+        name("RIFF"); long(36 + size)
+        name("WAVEfmt "); long(16); small(1, 1); long(rate, rate * 2); small(2, 16)
+        name("data"); long(size)
+        return file + sound
     }
     /// The chosen model, counting the way its owner said.
     var fitted: RouterModel {
