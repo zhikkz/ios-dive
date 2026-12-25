@@ -66,19 +66,27 @@ import Foundation
         var (server, key) = try await AgentLink.pair(base, code: AgentServer.code(given[2])!, name: "Test iPhone", send: send)
         do { _ = try await AgentLink.open(server, key: Data(repeating: 1, count: 32), send: send); preconditionFailure() } catch { precondition(error as? AgentFault == .stranger) }
 
-        let capture = PhoneCapture(), camera = Task { @MainActor in while !Task.isCancelled { capture.lastFrameAt = LinkBox.clock; try? await Task.sleep(for: .milliseconds(15)) } }
+        let capture = PhoneCapture()
         /// Rows of light and dark, with a name of its own in the title and a few new lines in the middle.
         func screen(_ page: Int, _ top: Int, _ name: Int = 0, _ lines: Int = 0) -> CGImage {
             CGImage((0..<48 * 96).map { index in
                 let row = index / 48, seed = row < 8 ? top : page
                 if name > 0, (2..<4).contains(row), (20..<26).contains(index % 48) { return UInt8(90 + name % 4 * 40) }
+                if film > 0, (5..<14).contains(row), (4..<44).contains(index % 48) { return film % 8 < 4 ? 20 : 240 }
                 if (40..<46).contains(row), lines % 2 == 1 { return 130 }
                 return UInt8((row + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5)
             })
         }
-        var page = 1, title = 1, name = 0, lines = 0, app: UInt64 = 0, front = true, mended = true, ask: OwnerAsk?
+        var page = 1, title = 1, name = 0, lines = 0, film = 0, app: UInt64 = 0, front = true, mended = true, ask: OwnerAsk?
         func show() { capture.latestFrame = screen(page, title, name, lines) }
         show()
+        let camera = Task { @MainActor in
+            while !Task.isCancelled {
+                if film > 0 { film += 1; show() }
+                capture.lastFrameAt = LinkBox.clock
+                try? await Task.sleep(for: .milliseconds(15))
+            }
+        }
         func dial() -> AgentCall {
             let call = AgentCall(server: server, key: key, send: send) { server = $0; say("kept", $0.allowed.values.map { "\($0.name) \($0.acts)" }.sorted().joined(separator: ", ")) }
             call.patience = (answer: 1, line: 2)
@@ -109,11 +117,12 @@ import Foundation
             case "no": if let ask { call.answer(ask.id, false) }
             case "write": precondition(call.say(String(word.dropFirst(6))))
             // Another page. A new message that moves the list. Someone else's name on top of
-            // the same list. A few lines more.
+            // the same list. A few lines more. A film that starts right under the title, or ends.
             case "page": page += 1; title = page; show()
             case "news": page += 1; show()
             case "name": name += 1; show()
             case "lines": lines += 1; show()
+            case "film": film = film > 0 ? 0 : 1; show()
             case "app": app += 1; call.changeView(app, after: 0)
             case "broken": mended = false
             // Taps work again, with the same app in front.

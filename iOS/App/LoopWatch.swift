@@ -48,10 +48,11 @@ struct FilmWatch {
         if rest * 2 > new.count { forget(new.count) }
         return rest >= 3
     }
-    /// Whether something moves by itself where a page has its title.
-    var overTitle: Bool {
-        guard cells.count >= Self.wide * 8 else { return false }
-        return (0..<8 * Self.wide).count { cells[$0] && (10..<38).contains($0 % Self.wide) } >= 28
+    /// How far down the screen nothing moves by itself, as a part of its height. Looks
+    /// only where a title can be, and leaves a row for the edge of what moves.
+    var calm: Double {
+        guard cells.count >= Self.wide * 8, let row = (0..<8).first(where: { row in (10..<38).count { cells[row * Self.wide + $0] } >= 3 }) else { return 1 }
+        return 0.07 + Double(max(0, row - 1)) * 0.93 / Double(cells.count / Self.wide)
     }
     /// The same rule as `ScreenPatch.differs`, without what moves by itself now
     /// or did when `film` was noted.

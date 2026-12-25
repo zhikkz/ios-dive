@@ -53,7 +53,9 @@ import Foundation
         box(0, keys, wide, 292, look.dark ? 0.16 : 0.83)
         return context.makeImage()!
     }
-    static func renamed(_ old: Look, _ new: Look) -> Bool { ScreenSigns.renamed(ScreenPatch.title(draw(old)), ScreenPatch.title(draw(new))) }
+    static func renamed(_ old: Look, _ new: Look, above end: Double = 1) -> Bool {
+        ScreenSigns.renamed(ScreenPatch.title(draw(old), above: end), ScreenPatch.title(draw(new), above: end))
+    }
     static func share(_ old: Look, _ new: Look) -> Double { ScreenSigns.share(ScreenPatch.outline(draw(old)), ScreenPatch.outline(draw(new))) }
 
     static func main() {
@@ -69,6 +71,9 @@ import Foundation
                 for (index, name) in names.enumerated() {
                     for other in names[(index + 1)...] { check(renamed(called(name), called(other)), "\(name) and \(other), \(place)") }
                 }
+                // Something moves right under the bar, so only what is above it counts.
+                if size > 14 { check(renamed(called("Anna"), called("Boss"), above: 0.109), "a name above a film, \(place)") }
+                check(ScreenPatch.title(draw(base), above: 0.03).isEmpty, "nothing is left, \(place)")
                 // It comes and goes twice a second in a search field on top, and in the one below.
                 var blink = base
                 blink.cursor = true

@@ -171,10 +171,10 @@ import Foundation
     /// Two short chats look much the same, except for the name at the top.
     func turned(from old: CGImage) async -> (page: Bool, title: Bool) {
         guard let current = capture?.latestFrame else { return (true, true) }
-        let film = films.cells, moving = films.overTitle
+        let film = films.cells, calm = films.calm
         return await Task.detached(priority: .userInitiated) {
             (ScreenSigns.share(ScreenPatch.outline(old), ScreenPatch.outline(current), besides: film) > 0.03,
-             !moving && ScreenSigns.renamed(ScreenPatch.title(old), ScreenPatch.title(current)))
+             ScreenSigns.renamed(ScreenPatch.title(old, above: calm), ScreenPatch.title(current, above: calm)))
         }.value
     }
     /// A tap was chosen on one picture. If that part of the screen looks

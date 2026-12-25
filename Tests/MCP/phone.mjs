@@ -226,6 +226,14 @@ scene('text is only for the page it was meant for', async () => {
   // A title that never rests, such as a search field with changing proposals.
   await rest();
   assert.deepEqual([await typed('page'), await typed('page'), await typed('page')], [false, false, true]);
+  // A film right under the name doesn't hide that it is another one, and holds nothing up.
+  await rest();
+  await owner('film');
+  await pause(1900);
+  assert(!await typed('name'), 'a name above a film');
+  await rest();
+  assert((await one('type_text', text)).ok, 'the film plays on');
+  await owner('film');
   // An excuse from before the owner said no, or went to another app, is gone.
   for (const between of ['no', 'app']) {
     await rest();

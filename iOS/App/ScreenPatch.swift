@@ -34,10 +34,12 @@ enum ScreenPatch {
     }
     /// The middle of the bar under the clock, where most apps say which page this
     /// is and a chat says with whom. Far finer than the outline, 96 by 24 grays.
-    static func title(_ image: CGImage) -> [UInt8] {
+    /// Only what is above `end`, a part of the height. Empty if that leaves nothing.
+    static func title(_ image: CGImage, above end: Double = 1) -> [UInt8] {
         let w = Double(image.width), h = Double(image.height)
         // The bar starts higher on a screen without a notch, or on its side.
-        return grays(image, CGRect(x: w * 0.2, y: h * (h < w * 2 ? 0.03 : 0.065), width: w * 0.6, height: h * 0.075).integral, 96, 24)
+        let top = h < w * 2 ? 0.03 : 0.065, tall = min(0.075, end - top)
+        return tall > 0.01 ? grays(image, CGRect(x: w * 0.2, y: h * top, width: w * 0.6, height: h * tall).integral, 96, 24) : []
     }
     private static func grays(_ image: CGImage, _ box: CGRect, _ wide: Int, _ tall: Int) -> [UInt8] {
         guard let part = image.cropping(to: box) else { return [] }
