@@ -632,8 +632,6 @@
 "OpenAI sees your screen and hears you during a call." = "通话期间，OpenAI 会看到你的屏幕，也会听到你的声音。";
 "%@ gets your screen during a call. Your voice stays on this iPhone." = "通话期间，%@ 会看到你的屏幕。你的声音留在这台 iPhone 上。";
 "Your address and key stay on this iPhone." = "地址和密钥只保存在这台 iPhone 上。";
-"Source code" = "源代码";
-"Based on Mobile Dive" = "基于 Mobile Dive";
 
 /* YourAIPage.swift */
 "On your ChatGPT plan" = "使用你的 ChatGPT 套餐";

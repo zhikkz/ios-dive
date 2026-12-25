@@ -88,7 +88,6 @@ struct LiveView: View {
                             completedSetup = true
                         }, test: { showTest = true }, own: { sheet = .own }, router: { sheet = .router }, agent: { sheet = .agent })
                 } else {
-                    if settled { MakerLinks().padding(.top, 12) }
                     ScrollView {
                         VStack(spacing: 32) {
                             orb
@@ -522,47 +521,5 @@ struct LiveView: View {
         case .forget: setup.forget()
         case nil: break
         }
-    }
-}
-
-/// Two equal links across the top. On a wide screen they stop growing.
-private struct MakerLinks: View {
-    var body: some View {
-        ViewThatFits(in: .horizontal) {
-            HStack(spacing: 10) { links }
-            VStack(spacing: 8) { links }
-        }
-        .frame(maxWidth: 420).padding(.horizontal, 18)
-        .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
-    }
-    @ViewBuilder private var links: some View {
-        MakerLink(page: URL(string: "https://github.com/zhikkz/ios-dive")!, fill: .black, ink: .white, id: "source") {
-            Image(systemName: "chevron.left.forwardslash.chevron.right").font(.footnote.weight(.semibold))
-            Text("Source code")
-        }
-        .accessibilityLabel("Source code")
-        MakerLink(page: URL(string: "https://github.com/PallavAg/mobile-dive")!, fill: Color(red: 0.78, green: 0.94, blue: 1), id: "origin") {
-            Image(systemName: "heart.fill").font(.footnote.weight(.semibold))
-            Text("Based on Mobile Dive")
-        }
-        .accessibilityLabel("Based on Mobile Dive")
-    }
-}
-
-private struct MakerLink<Words: View>: View {
-    let page: URL
-    let fill: Color
-    var ink = FlightPalette.ink
-    let id: String
-    @ViewBuilder let words: Words
-    var body: some View {
-        Link(destination: page) {
-            HStack(spacing: 7) { words }
-                .font(.subheadline.weight(.semibold)).lineLimit(1).fixedSize()
-                .foregroundStyle(ink)
-                .padding(.horizontal, 10).frame(maxWidth: .infinity, minHeight: 46)
-                .background(fill, in: Capsule()).contentShape(Capsule())
-        }
-        .accessibilityIdentifier("flight." + id)
     }
 }
