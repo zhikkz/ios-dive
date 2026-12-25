@@ -64,7 +64,8 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
     func stop() async { try? await Task.sleep(for: .milliseconds(slow)); log.add("screen stopped") }
 }
 @MainActor final class RecoveryTunnel {
-    func holds() async -> Bool { true }
+    static var slow = 0
+    func holds() async -> Bool { try? await Task.sleep(for: .milliseconds(Self.slow)); return true }
     func close() async -> Bool { log.add("route off"); return true }
 }
 @MainActor final class FlightPath {
@@ -172,12 +173,12 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         let answer3 = await one.replace(driver) == true
         precondition(answer3)
         precondition(log.take() == ["reader closed", "link \(old) closed"] && links == old + 1)
-        // Another one that can't read goes away quietly, because the call goes on.
+        // Another one that can't read may have switched it on, and the next to end the call may be dead.
         front = "{}"
         let now = links
         let answer4 = await one.replace(one.current!) == false
         precondition(answer4)
-        precondition(log.take() == ["reader closed", "link \(now + 1) closed"])
+        precondition(log.take() == ["accessibility off \(now + 1)", "link \(now + 1) closed"])
         // If the call ends in between, nobody reads any more.
         slow = 200
         let using = one.current!
@@ -202,6 +203,20 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         precondition(gone.contains("accessibility off \(first)") && gone.contains("accessibility off \(first + 1)") && gone.contains("link \(first + 1) closed"), "\(gone)")
         let taken = await late
         precondition(!taken)
+        _ = log.take()
+        // Nothing opens after the end of a call that asked about a shared VPN just before.
+        slow = 0
+        front = #"{"ok":true,"pid":77}"#
+        (one, driver) = await live()
+        let all = links, ended = one, kept = driver
+        RecoveryTunnel.slow = 100
+        async let never = ended.replace(kept)
+        try? await Task.sleep(for: .milliseconds(30))
+        one.stop()
+        await idle(one)
+        let none = await never == false
+        precondition(none && links == all && one.others.isEmpty, "\(links - all)")
+        RecoveryTunnel.slow = 0
         _ = log.take()
         // Or one that was replaced is slow to close when the call ends.
         slow = 0

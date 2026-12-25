@@ -882,7 +882,8 @@ import AVFAudio
     /// Reuse only the already approved, still-connected local route. Never
     /// request pairing, start a new VPN or replay an action in the background.
     private func replaceDriver(_ id:UUID,old:FlightDriver) async ->FlightScene? {
-        guard let tunnel,await tunnel.holds(),let data=try? PairStore.read() else {return nil}
+        // Asking a shared VPN takes a moment, and the call may end in it.
+        guard let tunnel,await tunnel.holds(),ticket==id,!Task.isCancelled,let data=try? PairStore.read() else {return nil}
         let replacement=FlightDriver(names:old.names)
         others.append(replacement)
         let opened=await replacement.open(data,port:FlightPort.remembered() ?? FlightPort.usual)
@@ -890,8 +891,9 @@ import AVFAudio
         guard opened.opening == .ready,
               ticket==id,!Task.isCancelled,let front=await replacement.current(budget:2000),
               front.valid,ticket==id,phase == .live,driver===old,!Task.isCancelled else {
-            // The call may be over by now, and then nobody reads on.
-            await letGo([replacement],handingOver:driver===old)
+            // It may have switched accessibility on, and the old one may be too
+            // dead to switch it off later.
+            await letGo([replacement])
             return nil
         }
         retiredReads.merge(old.readFailures,uniquingKeysWith:+)
