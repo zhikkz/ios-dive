@@ -149,12 +149,12 @@ extension FlightFault {
         steps: ["Open Settings → Privacy & Security → Developer Mode and turn it on.",
                 "Restart, unlock, tap Turn On and enter your passcode.",
                 "Come back and tap Try again."])
-    static let supportWiFi = Self(code: 41, title: "Join Wi-Fi",
-        message: "Setup downloads 20.5 MB and needs Wi-Fi once. You can use cellular afterward.",
-        steps: ["Join a Wi-Fi network with internet access.", "Tap Try again."], fix: .prepare)
+    static let supportWiFi = Self(code: 41, title: "Download over cellular?",
+        message: "There’s no Wi-Fi right now. Setup has to download 20.5 MB and only uses cellular when you say so.",
+        steps: ["Turn off Airplane Mode if it’s on.", "Tap Try again to use cellular, or join Wi-Fi first."], fix: .prepare)
     static let download = Self(code: 42, title: "The download didn’t finish",
         message: "iOS Dive couldn’t get Apple’s control files from GitHub or its backup, jsDelivr. Finished files are kept.",
-        steps: ["Check that this Wi-Fi has internet access.",
+        steps: ["Check your internet connection.",
                 "If your network blocks both sites, connect your usual VPN and tap Try again. The download runs before the local VPN starts."],
         fix: .prepare)
     static let storage = Self(code: 43, title: "Free up some space",
@@ -169,7 +169,7 @@ extension FlightFault {
         steps: ["Keep the phone unlocked and tap Try again.", "If it fails twice, restart your iPhone."], fix: .prepare)
     static let apple = Self(code: 46, title: "Couldn’t reach Apple",
         message: "Apple has to approve the control files for this iPhone, and its signing server didn’t answer.",
-        steps: ["Check that this Wi-Fi has internet access.",
+        steps: ["Check your internet connection.",
                 "Turn off content filters or DNS blockers. They often block gs.apple.com.",
                 "Tap Try again."], fix: .prepare)
     static let denied = Self(code: 47, title: "Apple didn’t approve this version",
@@ -188,7 +188,7 @@ extension FlightFault {
                 "If you use Xcode with this iPhone, connecting it once also updates the files."])
     static let inventory = Self(code: 51, title: "Couldn’t check what’s installed",
         message: "iOS didn’t say whether the control files are already there, so iOS Dive left everything alone.",
-        steps: ["Keep the phone unlocked, stay on Wi-Fi and tap Try again.", "If it fails twice, restart your iPhone."])
+        steps: ["Keep the phone unlocked and tap Try again.", "If it fails twice, restart your iPhone."])
     static let paused = Self(code: 52, title: "Setup paused",
         message: "iOS Dive left the screen before setup finished.",
         steps: ["Keep iOS Dive open and tap Try again. Finished downloads are kept."], fix: .prepare)

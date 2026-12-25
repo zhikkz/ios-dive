@@ -17,13 +17,16 @@ int32_t flight_image_probe(RRDevice *device);
 // Optional read-only cryptex diagnostic. 1 installed, 2 absent, 0 unknown.
 // Never authorize an installation using only this result.
 int32_t flight_image_installed(RRDevice *device);
+// Read the phone's list of services again through the same tunnel, so those of
+// a new image show up without a new link. 1 done, 0 not.
+int32_t flight_image_refresh(RRDevice *device);
 // Prepare one Apple request for an absent image. Return 1 on success.
 // The caller owns the sensitive result and must free it once with its length.
 int32_t flight_image_request(RRDevice *device, const char *directory,
                              uint8_t **out, size_t *len);
 void flight_image_free(uint8_t *bytes, size_t len);
 // Only submit the ticket returned by Apple. 1 installed and confirmed,
-// 2 already present, 0 unknown, negative stage if unsuccessful. Always reopen before using new services.
+// 2 already present, 0 unknown, negative stage if unsuccessful. Refresh or reopen before using new services.
 int32_t flight_image_install(RRDevice *device, const char *directory,
                              const uint8_t *ticket, size_t len);
 #ifdef __cplusplus

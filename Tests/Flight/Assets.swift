@@ -45,13 +45,13 @@ private final class Observations: @unchecked Sendable {
         if CommandLine.arguments.contains("--download") {
             let progress=Observations()
             let started=Date()
-            let path=try await Assets.prepare { progress.append($0) }
+            let path=try await Assets.prepare(cellular:false) { progress.append($0) }
             try verifyDirectory(path, progress)
             let again=Observations()
-            let same=try await Assets.prepare { again.append($0) }
-            precondition(same==path && Assets.source=="saved copy")
+            let same=try await Assets.prepare(cellular:false) { again.append($0) }
+            precondition(same==path && Assets.source=="saved copy" && Assets.kept)
             Assets.discard()
-            precondition(!FileManager.default.fileExists(atPath:path.path))
+            precondition(!FileManager.default.fileExists(atPath:path.path) && !Assets.kept)
             print("Verified five HTTPS payloads in \(Int(Date().timeIntervalSince(started)*1000)) ms. No Apple ticket requested.")
         }
     }
@@ -73,7 +73,7 @@ private final class Observations: @unchecked Sendable {
         let synthetic=try xml(["@Cryptex1,Ticket":true,"Cryptex1,Nonce":Data([1]),"Cryptex1,UDID":Data([2])])
         let req=try Assets.ticketRequest(synthetic)
         precondition(req.url?.absoluteString=="https://gs.apple.com/TSS/controller?action=2")
-        precondition(req.httpMethod=="POST" && req.httpBody==synthetic && !req.allowsCellularAccess)
+        precondition(req.httpMethod=="POST" && req.httpBody==synthetic && req.allowsCellularAccess)
         precondition(req.value(forHTTPHeaderField:"User-Agent")=="InetURL/1.0")
         precondition(req.value(forHTTPHeaderField:"Content-Type")=="text/xml; charset=\"utf-8\"")
         for bad in [Data(),try xml(["Cryptex1,Nonce":value]),Data(repeating:1,count:Assets.ticketLimit+1)] {
@@ -118,6 +118,7 @@ private final class Observations: @unchecked Sendable {
             precondition(req.value(forHTTPHeaderField:"Range")==nil)
             precondition(req.url?.absoluteString=="https://raw.githubusercontent.com/doronz88/DeveloperDiskImage/03e4af735b4aed4139404f1ca3ad708033abca5a/PersonalizedImages/Xcode_iOS_DDI_Cryptex/"+file.name)
             precondition(req.httpMethod=="GET" && req.httpBody==nil && !req.allowsCellularAccess)
+            precondition(Assets.assetRequest(file,cellular:true).allowsCellularAccess)
         }
         print("Passed build, identity, flat-path, digest length and mirror request checks.")
     }
@@ -128,7 +129,7 @@ private final class Observations: @unchecked Sendable {
             request.setValue(sample, forHTTPHeaderField:"Fixture")
             let config=Assets.configuration()
             precondition(config.httpCookieStorage==nil && !config.httpShouldSetCookies && config.urlCache==nil)
-            precondition(!config.allowsCellularAccess && config.urlCredentialStorage==nil)
+            precondition(!config.allowsCellularAccess && config.urlCredentialStorage==nil && Assets.configuration(cellular:true).allowsCellularAccess)
             config.protocolClasses=[FixtureProtocol.self]
             config.timeoutIntervalForResource=2
             return try await Assets.Transfer(limit:4,failure:.mirror,resume:resume).fetch(request,using:config)
@@ -215,6 +216,13 @@ private final class Observations: @unchecked Sendable {
             fatalError("Ignored cancellation")
         } catch is CancellationError {}
         precondition(saved().isEmpty)
+        // Files for another version of iOS go. The part that is still loading stays.
+        let old=parent.appendingPathComponent("support-26A1")
+        try fm.createDirectory(at:old,withIntermediateDirectories:false)
+        try Data([1]).write(to:part)
+        _ = try? await Assets.stage(in:parent,progress:{_ in}) { _,_,_ in throw CancellationError() }
+        precondition(!fm.fileExists(atPath:old.path) && fm.fileExists(atPath:part.path) && !Assets.kept(in:parent))
+        try fm.removeItem(at:part)
         // A planted file is replaced, not trusted because of its name.
         try Data(repeating:7,count:Assets.manifest.size).write(to:folder.appendingPathComponent(Assets.manifest.name))
         let asked=Observations()
@@ -248,6 +256,7 @@ private final class Observations: @unchecked Sendable {
               catch Problem.mirror { precondition(mode=="partial" && fm.fileExists(atPath:part.path)) }
               catch is CancellationError { precondition(mode=="cancel") }
             // Finished files are kept. The image appears only once it is whole.
+            precondition(Assets.kept(in:parent)==(mode=="success"))
             precondition(saved().count==(mode=="success" ? 5:4) && saved().contains("Image.dmg")==(mode=="success"))
         }
         print("Passed Xcode 27C47 payloads, one-bit image corruption, kept files and a resumed image.")

@@ -94,6 +94,13 @@ final class FlightDriver:@unchecked Sendable {
             return FlightSupport(rawValue:flight_image_probe(device)) ?? .unknown
         }
     }
+    /// Services that an installation just added show up only after this, or on a new link.
+    func refresh() async -> Bool {
+        await serial { [self] in
+            guard !stopped,let device=link.device else {return false}
+            return flight_image_refresh(device)==1
+        }
+    }
     func installedImageStatus() async -> Int32 {
         await serial { [self] in
             guard !stopped,let device=link.device else {return 0}

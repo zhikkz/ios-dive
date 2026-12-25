@@ -63,6 +63,8 @@ const WANTED: [(&str, &str); 4] = [
 struct Link {
     handle: AdapterHandle,
     handshake: RsdHandshake,
+    /// Where the device lists its services inside this tunnel, to ask again after new ones appeared.
+    rsd_port: u16,
     hid: Option<UniversalHidServiceClient<Box<dyn ReadWrite>>>,
     keys: Option<IndigoHidClient<Box<dyn ReadWrite>>>,
     /// The screen stream, kept between calls while they keep coming.
@@ -1278,7 +1280,7 @@ async fn connect(ip: &str, port: u16, file: &[u8], signer: Option<Signer>) -> Re
 
     let rsd = handle.connect(info.server_rsd_port).await.map_err(|e| format!("RSD: {e:?}"))?;
     let handshake = RsdHandshake::new(rsd).await.map_err(|e| format!("RSD handshake: {e:?}"))?;
-    Ok(Link { handle, handshake, hid: None, keys: None, stream: None, stream_used: Instant::now(), stream_stopped: None, stream_starts: 0, keyframes_asked: 0, keyframes_answered: 0, resent: 0, bare_inputs: false, stop: Stop(std::ptr::null()), held: None, fingers: Vec::new(), shown: None, shown_id: None, shown_size: None, touchscreen: None, watched: false, verified_ms, tunnel_ms, rsd_ms: started.elapsed().as_millis() })
+    Ok(Link { handle, handshake, rsd_port: info.server_rsd_port, hid: None, keys: None, stream: None, stream_used: Instant::now(), stream_stopped: None, stream_starts: 0, keyframes_asked: 0, keyframes_answered: 0, resent: 0, bare_inputs: false, stop: Stop(std::ptr::null()), held: None, fingers: Vec::new(), shown: None, shown_id: None, shown_size: None, touchscreen: None, watched: false, verified_ms, tunnel_ms, rsd_ms: started.elapsed().as_millis() })
 }
 
 /// The device connected by USB with this UDID, or the only one: a tunnel through its CoreDeviceProxy service, which
@@ -1304,7 +1306,7 @@ async fn connect_usb(udid: Option<String>) -> Result<Link, String> {
     let tunnel_ms = started.elapsed().as_millis();
     let rsd = handle.connect(rsd_port).await.map_err(|e| format!("RSD: {e:?}"))?;
     let handshake = RsdHandshake::new(rsd).await.map_err(|e| format!("RSD handshake: {e:?}"))?;
-    Ok(Link { handle, handshake, hid: None, keys: None, stream: None, stream_used: Instant::now(), stream_stopped: None, stream_starts: 0, keyframes_asked: 0, keyframes_answered: 0, resent: 0, bare_inputs: false, stop: Stop(std::ptr::null()), held: None, fingers: Vec::new(), shown: None, shown_id: None, shown_size: None, touchscreen: None, watched: false, verified_ms: 0, tunnel_ms, rsd_ms: started.elapsed().as_millis() })
+    Ok(Link { handle, handshake, rsd_port, hid: None, keys: None, stream: None, stream_used: Instant::now(), stream_stopped: None, stream_starts: 0, keyframes_asked: 0, keyframes_answered: 0, resent: 0, bare_inputs: false, stop: Stop(std::ptr::null()), held: None, fingers: Vec::new(), shown: None, shown_id: None, shown_size: None, touchscreen: None, watched: false, verified_ms: 0, tunnel_ms, rsd_ms: started.elapsed().as_millis() })
 }
 
 /// The most that is typed in one call: beyond it, a slip in the middle is too costly, and paste does it in one.

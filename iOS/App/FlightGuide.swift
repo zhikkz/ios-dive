@@ -48,7 +48,7 @@ struct FlightGuide: View {
                 L("iOS didn’t accept the saved pairing. Pair again on Wi-Fi. Your AI stays connected.")
         }
         if model.signingIn { return L("Return here after approving in Safari.") }
-        if offer { return L("One small download lets iOS Dive tap, type and switch apps.") }
+        if offer { return (model.aloft ? L("Turn Airplane Mode off again. ") : "") + L("One small download lets iOS Dive tap, type and switch apps.") }
         if busy { return model.status.isEmpty ? L("Keep iOS Dive open.") : model.status }
         if !device.paired {
             return device.info.isEmpty
@@ -74,7 +74,7 @@ struct FlightGuide: View {
         if repair { return L("Approve iOS Dive in Settings → Privacy & Security → Developer Mode.") }
         let files = L("Setup may download 20.5\u{00A0}MB and send device details to Apple.")
         if !device.paired { return L("Pairing stays on your iPhone. ") + files }
-        if offer { return L("20.5 MB from GitHub or jsDelivr. Apple receives device details to approve setup.") }
+        if offer { return L("20.5 MB from GitHub or jsDelivr, over cellular if there’s no Wi-Fi. Apple receives device details to approve setup.") }
         if verified && !model.signedIn {
             if model.brain == .agent { return L("Agents never reach this iPhone directly. It calls your server, and only during a session you start.") }
             return model.brain == .own ? L("Any server that speaks OpenAI’s chat format, online or on your own network.") : L("Independent app. Sign-in may say Codex.")
@@ -175,7 +175,7 @@ struct FlightGuide: View {
                     info("What it is", "iphone", .sky,
                         "Apple’s Developer Disk Image adds the controls iOS Dive needs. Use it only if you’re authorized to use Apple’s developer tools.")
                     info("Where it comes from", "arrow.down", .mint,
-                        "iOS Dive downloads 20.5 MB over Wi-Fi from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It downloads before starting the local VPN, so your own VPN stays on until then.")
+                        "iOS Dive downloads 20.5 MB from doronz88’s DeveloperDiskImage mirror on GitHub, or its copy on jsDelivr, and checks every file against Xcode 27C47. It uses cellular only after you tap Download and install. The files stay here, because iOS can need them again after a restart. The download runs before the local VPN starts, so your own VPN stays on until then.")
                     info("What Apple receives", "lock.shield.fill", .lilac,
                         "For signing, iOS Dive sends device identifiers directly to Apple. Your screen and microphone stay private during setup.")
                 }

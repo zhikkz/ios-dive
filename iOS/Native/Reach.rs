@@ -235,6 +235,7 @@ async fn open(ip: Ipv4Addr, port: u16, file: &[u8], flag: Flag, limits: Limits) 
     Ok(Link {
         handle,
         handshake,
+        rsd_port: info.server_rsd_port,
         hid: None,
         keys: None,
         stream: None,

@@ -7,6 +7,7 @@ use idevice::{
     cryptexd::{Cryptex1Assets, CryptexInstallRequest, CryptexdClient, CLIENT_VERSION},
     mobile_image_mounter::ImageMounter,
     provider::RsdProvider,
+    rsd::RsdHandshake,
     tss::{select_cryptex_build_identity, TSSRequest},
     xpc::{Dictionary as XpcDict, XPCObject as Xpc},
     ReadWrite, RemoteXpcClient, RsdService,
@@ -438,6 +439,23 @@ pub unsafe extern "C" fn flight_image_installed(device: *mut RRDevice) -> i32 {
         Some(false) => 2,
         None => 0,
     }
+}
+/// The phone lists its services once per connection to that list, so ones an
+/// installation just added are missing from ours. Asks again through the same
+/// tunnel. That needs no new link, which iOS refuses on cellular alone.
+/// # Safety
+/// Same lifetime and serialization requirements as flight_image_probe.
+#[no_mangle]
+pub unsafe extern "C" fn flight_image_refresh(device: *mut RRDevice) -> i32 {
+    let Some(device) = (unsafe { device.as_ref() }) else {
+        return 0;
+    };
+    perform(device, 8, async |link: &mut Link| {
+        let stream = link.handle.connect(link.rsd_port).await.ok()?;
+        link.handshake = RsdHandshake::new(stream).await.ok()?;
+        Some(1)
+    })
+    .unwrap_or(0)
 }
 /// # Safety
 /// The device and directory stay live for this call. The caller provides

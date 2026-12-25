@@ -54,6 +54,10 @@ import AVFAudio
     private var outside:Int32=0
     private var link:FlightPath?
     private var restoreData=false
+    /// Its owner allowed the download over cellular too.
+    private var agreed=false
+    /// Setup ended or goes on while this iPhone is still in Airplane Mode for it.
+    @Published private(set) var aloft=false
     private var connector:FlightConnector?
     private var ticket=UUID()
     private var driver:FlightDriver?
@@ -272,11 +276,13 @@ import AVFAudio
         guard signedIn,phase == .idle,!signingIn,app.applicationState == .active,app.isProtectedDataAvailable else {return}
         guard PairStore.present else {explain(.pairSaved);return}
         guard AVAudioApplication.shared.recordPermission != .denied else {explain(.microphone);return}
+        agreed=false;aloft=false
         fresh()
         begin(test:false)
     }
     func checkConnection(){
         guard phase == .idle,!signingIn,app.applicationState == .active,app.isProtectedDataAvailable,PairStore.present else {return}
+        agreed=false;aloft=false
         fresh()
         begin(test:true)
     }
@@ -295,13 +301,13 @@ import AVFAudio
     func prepareControls(){
         guard supportStep == .offer,phase == .idle,!signingIn,
               app.applicationState == .active,app.isProtectedDataAvailable,PairStore.present else {return}
-        fresh();prepared=true
+        fresh();prepared=true;agreed=true
         begin(test:true,prepare:true)
     }
     private func begin(test:Bool,prepare:Bool=false){
         let id=UUID(),route=RecoveryTunnel(),control=FlightDriver(),path=FlightPath()
         ticket=id;tunnel=route;driver=control;link=path
-        checking=test;checked=false;restoreData=false;wanted = !test
+        checking=test;checked=false;restoreData=prepare && aloft;aloft=false;wanted = !test
         preparing=prepare;installedHere=false
         if test {readyForLogin=false}
         supportStep = prepare ? .checking : .idle
@@ -324,7 +330,7 @@ import AVFAudio
             check:{[weak self] in guard let self else {throw CancellationError()};try self.check(id)},
             waitActive:{[weak self] in try await self?.waitActive(id,limit:$0)},
             say:{[weak self] in self?.status=$0},
-            leaveCellular:prepare ? nil : {[weak self] in try await self?.leaveCellular(id,path:path)},
+            leaveCellular:{[weak self] in try await self?.leaveCellular(id,path:path)},
             renewed:{[weak self] in self?.tunnel=$0;self?.driver=$1}))
         connector=opener
         call=Task{
@@ -348,7 +354,6 @@ import AVFAudio
                 try check(id)
                 guard app.applicationState == .active else {throw CancellationError()}
                 if test {
-                    if prepare {FlightAssets.discard()} // iOS has the image now.
                     checked=true;readyForLogin=true
                     if resume && signedIn {resume=false;follow = .start}
                     finish(nil,code:"check-passed")
@@ -369,8 +374,9 @@ import AVFAudio
             catch is SupportOffer {
                 guard ticket==id else {return}
                 readyForLogin=false
-                // Carry on into the download. The setup screen said so before.
-                if prepared {supportStep = .offer}
+                // Carry on into the download. The setup screen said so before. On
+                // cellular the owner decides, unless the files are still here.
+                if prepared || path.kind != .wifi && !FlightAssets.kept {supportStep = .offer}
                 else {prepared=true;resume = !test;supportStep = .checking;follow = .prepare}
                 finish(nil,code:"setup-needed")
             }
@@ -388,7 +394,6 @@ import AVFAudio
     }
 
     private func openLocal(_ data:Data,id:UUID,connector:FlightConnector,path:FlightPath,files:URL?=nil,afterInstall:Bool=false) async throws {
-        if preparing && path.kind != .wifi {throw FlightFault.supportWiFi}
         try await connector.open(data)
         try check(id)
         needsPairing=false
@@ -397,10 +402,7 @@ import AVFAudio
         guard try await verifySupport(id,data:data,connector:connector,path:path,files:files,afterInstall:afterInstall) else {return}
         try await verifyFront(id,control:connector.driver,path:path)
         if restoreData {
-            path.mark("waiting-on")
-            status=L("Controls connected. Now turn Airplane Mode off, or Cellular Data back on, and return here.")
-            try await waitPath(id,path:path,online:true)
-            restoreData=false
+            try await goOnline(id,path:path)
             status=L("Verifying the connection…")
             try await waitActive(id,limit:6)
             guard await connector.route.holds() else {path.mark("route-down");throw connector.route.lost}
@@ -408,6 +410,21 @@ import AVFAudio
             try await verifyFront(id,control:connector.driver,path:path)
             path.mark("restored")
         }
+    }
+    private func goOnline(_ id:UUID,path:FlightPath) async throws {
+        path.mark("waiting-on")
+        status=knownPhase=="connected" ? L("Controls connected. Now turn Airplane Mode off, or Cellular Data back on, and return here.")
+            : L("Turn Airplane Mode off, or Cellular Data back on, and return here.")
+        try await waitPath(id,path:path,online:true)
+        restoreData=false
+    }
+    /// The files and Apple's approval come from the internet, and the check
+    /// before may have needed Airplane Mode.
+    private func needInternet(_ id:UUID,path:FlightPath) async throws {
+        for _ in 0..<20 where path.kind == .unknown {try await Task.sleep(for:.milliseconds(50))}
+        guard path.kind != .wifi,path.kind != .cellular,restoreData || path.kind != .other else {restoreData=false;return}
+        try await goOnline(id,path:path)
+        path.mark("back-online")
     }
     /// iOS closes its pairing service while cellular is the only network. It
     /// opens again on Wi-Fi or offline, and a link made then keeps working after
@@ -451,6 +468,21 @@ import AVFAudio
         try check(id)
         supportStep = .verifying
         path.mark("refresh-services")
+        // iOS takes no new link on cellular alone, so ask through this one first.
+        // Some developer services register later than the image.
+        if path.kind != .wifi {
+            for delay in [1500,2500,4000] {
+                try await Task.sleep(for:.milliseconds(delay))
+                try check(id)
+                guard await control.refresh() else {continue}
+                try check(id)
+                let state=await control.support()
+                let present=await control.installedImageStatus()==1
+                try check(id)
+                if state == .ready,present {path.mark("verified-in-place");return true}
+            }
+            path.mark("refresh-incomplete")
+        }
         // Service discovery was captured when the first connection opened.
         // Recreate the route too, so nothing from before the install remains.
         var previous=connector
@@ -461,7 +493,6 @@ import AVFAudio
             try check(id)
             try await Task.sleep(for:.milliseconds(delay))
             try await waitActive(id,limit:6)
-            guard path.kind == .wifi else {throw FlightFault.supportWiFi}
             let next=previous.successor()
             self.connector=next;driver=next.driver;tunnel=next.route
             try await next.route.start(service:FlightPort.remembered() ?? FlightPort.usual)
@@ -483,9 +514,10 @@ import AVFAudio
 
     private func download(_ id:UUID,path:FlightPath) async throws -> URL {
         path.mark("image-download")
-        supportStep = .downloading(0)
         do {
-            let folder=try await FlightAssets.prepare { [weak self] percent in
+            if agreed,!FlightAssets.kept {try await needInternet(id,path:path)}
+            supportStep = .downloading(0)
+            let folder=try await FlightAssets.prepare(cellular:agreed) { [weak self] percent in
                 Task { @MainActor [weak self] in
                     guard let self,self.ticket==id,case .downloading(let last)=self.supportStep,
                           (last...100).contains(percent) else {return}
@@ -506,11 +538,12 @@ import AVFAudio
             try check(id)
             guard app.applicationState == .active else {throw FlightFault.paused}
             guard connector.route.connected else {throw connector.route.lost}
-            guard path.kind == .wifi else {throw FlightFault.supportWiFi}
         }
         try allowed()
         supportStep = .signing
         guard let request=await control.appleRequest(files) else {throw FlightFault.request}
+        try check(id)
+        try await needInternet(id,path:path)
         try allowed()
         path.mark("ticket-request")
         let signature:Data
@@ -570,7 +603,11 @@ import AVFAudio
     }
 
     private func waitPath(_ id:UUID,path:FlightPath,online:Bool) async throws {
-        let deadline=now+32
+        // The progress of setup makes room for what its owner has to do, and the
+        // time that takes isn't setup's.
+        let began=now,deadline=now+(preparing ? 60:32),step=supportStep
+        if preparing {supportStep = .waiting}
+        defer {if ticket==id {launched+=now-began;if preparing {supportStep=step}}}
         var gate=StartGate()
         while now<deadline {
             try check(id)
@@ -987,12 +1024,14 @@ import AVFAudio
             var problem=off ? reason : .vpnStop
             if !off {audit("vpn-check")}
             let offline=restore && path?.kind != .cellular
-            if offline {
+            // Setup goes on from here, and says itself when to be online again.
+            aloft=offline && problem==nil && (supportStep == .offer || next == .prepare)
+            if offline,!aloft {
                 problem=problem ?? .restoreCellular
                 if problem?.steps.contains(FlightFault.restoreStep)==false {problem?.steps.insert(FlightFault.restoreStep,at:0)}
             }
             let kept=path
-            if let next,off,!offline,problem==nil || next == .retry,app.applicationState == .active,app.isProtectedDataAvailable {
+            if let next,off,!offline || aloft,problem==nil || next == .retry,app.applicationState == .active,app.isProtectedDataAvailable {
                 if next == .retry {try? await Task.sleep(for:.milliseconds(700*tries))}
                 if phase == .stopping,app.applicationState == .active,tries<9 {
                     kept?.mark("again",note:problem?.label);kept?.close()

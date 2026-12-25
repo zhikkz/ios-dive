@@ -10,11 +10,13 @@ enum FlightSupport: Int32, Sendable {
 
 enum SupportStep: Equatable {
     case idle, offer, checking, downloading(Int), connecting, signing, installing, verifying
+    /// Its owner has to change a setting, such as Airplane Mode. The status says which.
+    case waiting
     // Byte counts drive the transfer portion. Leave room for the device
     // to sign, install and verify before the bar can reach its endpoint.
     var progress: Double? {
         switch self {
-        case .idle, .offer: return nil
+        case .idle, .offer, .waiting: return nil
         case .checking: return 0.04
         case .downloading(let n): return 0.10 + 0.60 * Double(min(100, max(0,n))) / 100
         case .connecting: return 0.72

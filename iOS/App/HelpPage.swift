@@ -34,8 +34,8 @@ struct HelpPage: View {
                     words: "Your entire screen during a call, including app switches and notifications. It goes to the AI you chose. With your own model, your voice stays on this iPhone and only the words are sent. With OpenRouter or Skydive, the sound is sent too. The AI can control this iPhone until the call ends, so keep sensitive information offscreen.")
                 HelpTopic(title: "Pairing", icon: "link", hue: .sky,
                     words: "On trusted Wi-Fi, tap Pair this iPhone and allow Local Network. In Settings → Privacy & Security → Developer Mode, select iOS Dive. If Developer Mode isn’t listed, wait 10 seconds while iOS Dive is pairing and reopen Settings. If you need to turn it on, restart, confirm after unlocking and pair again.")
-                HelpTopic(title: "The one-time download", icon: "arrow.down", hue: .mint,
-                    words: "If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. Keep the app open until it finishes. Unless your iPhone is set to Chinese, Speak replies also gets its voice once, 28 MB.")
+                HelpTopic(title: "The download", icon: "arrow.down", hue: .mint,
+                    words: "If iOS needs Apple’s control files, iOS Dive downloads 20.5 MB and installs them. It uses cellular only if you agree. Keep the app open until it finishes. The files stay on this iPhone, because iOS can need them again after a restart. Unless your iPhone is set to Chinese, Speak replies also gets its voice once, 28 MB.")
                 HelpTopic(title: "Choosing an AI", icon: "sparkles", hue: .rose,
                     words: "We recommend your own model: enter its address, its key if it has one, and its name. It can be a service online or a computer on your own network. OpenRouter and Skydive with ChatGPT work too. For Skydive, Safari may show Codex, because this independent app uses an experimental sign-in. Change it any time under Settings, Your AI.")
                 HelpTopic(title: "Your own VPN", icon: "lock.shield.fill", hue: .lilac,
@@ -43,7 +43,7 @@ struct HelpPage: View {
                         ? "This copy has no VPN of its own, so keep LocalDevVPN connected during a call. iOS runs one VPN at a time. To keep yours on instead, let it return 10.7.0.1 to this iPhone. Clash, sing-box and Surge support this. Fix a problem has the setting."
                         : "iOS runs one VPN at a time, so iOS Dive Local replaces yours during a call. Reconnect yours afterward if needed. If your VPN app can return 10.7.0.1 to this iPhone, iOS Dive uses it instead and leaves it connected. Clash, sing-box and Surge support this. Fix a problem has the setting.")
                 HelpTopic(title: "Cellular data", icon: "cellularbars", hue: .sky,
-                    words: "iOS opens controls on Wi-Fi or in Airplane Mode, not on cellular alone. When asked, turn on Airplane Mode for a moment, then turn it off again. The call keeps working on cellular.")
+                    words: "iOS opens controls on Wi-Fi or in Airplane Mode, not on cellular alone. When asked, turn on Airplane Mode for a moment, then turn it off again. The call keeps working on cellular. Setup works the same way. Only pairing needs Wi-Fi, and another phone’s hotspot counts.")
             }
             FlightSection(footer: "Every problem shows a code such as MD-31. Tap Details for steps and a report you can share.") {
                 Link(destination: FlightFault.guide) {

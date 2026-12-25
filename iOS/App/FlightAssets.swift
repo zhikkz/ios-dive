@@ -55,18 +55,28 @@ enum FlightAssets {
     private static var store: URL {
         FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
     }
-    /// Once iOS has the image these files have no further use.
+    /// All of them are here from an earlier setup. iOS can need the image again,
+    /// such as after a restart, and then nothing is downloaded. The digests are
+    /// still checked before they are used.
+    static var kept: Bool { kept(in: store) }
+    static func kept(in parent: URL) -> Bool {
+        let directory = parent.appendingPathComponent(folder, isDirectory: true)
+        return ([manifest] + payloads).allSatisfy {
+            (try? FileManager.default.attributesOfItem(atPath: directory.appendingPathComponent($0.name).path)[.size] as? Int) == $0.size
+        }
+    }
     static func discard() {
         try? FileManager.default.removeItem(at: store.appendingPathComponent(folder, isDirectory: true))
     }
 
-    static func prepare(progress: @escaping @Sendable (Int) -> Void) async throws -> URL {
+    /// Over cellular only once the owner has agreed to it.
+    static func prepare(cellular: Bool, progress: @escaping @Sendable (Int) -> Void) async throws -> URL {
         note.text = "saved copy"
         return try await stage(in: store, progress: progress) { file, saved, onBytes in
-            try await requireWiFi()
-            return try await collect(file, saved: saved, onBytes: onBytes) { request, resume, onBytes in
+            if !cellular { try await requireWiFi() }
+            return try await collect(file, saved: saved, cellular: cellular, onBytes: onBytes) { request, resume, onBytes in
                 let transfer = Transfer(limit: file.size, failure: .mirror, resume: resume, onBytes: onBytes)
-                do { return (try await transfer.fetch(request, using: configuration()), nil) }
+                do { return (try await transfer.fetch(request, using: configuration(cellular: cellular)), nil) }
                 catch let problem as Problem { return (transfer.received, problem) }
             }
         }
@@ -77,14 +87,14 @@ enum FlightAssets {
 
     /// Go around the sources, continuing where the last one stopped. Two full
     /// rounds without a complete file means this network can't provide it.
-    static func collect(_ file: Asset, saved: Data, onBytes: @escaping @Sendable (Int) -> Void,
+    static func collect(_ file: Asset, saved: Data, cellular: Bool = false, onBytes: @escaping @Sendable (Int) -> Void,
                         pause: Duration = .milliseconds(400), fetch: Fetch) async throws -> Data {
         var body = saved.count < file.size ? saved : Data()
         for turn in 0..<(sources.count * 2) {
             try Task.checkCancellation()
             let source = sources[turn % sources.count]
             note.text = source.host() ?? "unknown"
-            let (bytes, problem) = try await fetch(assetRequest(file, from: source, after: body.count), body, onBytes)
+            let (bytes, problem) = try await fetch(assetRequest(file, from: source, after: body.count, cellular: cellular), body, onBytes)
             if problem == nil {
                 if matches(bytes, file) { return bytes }
                 body = Data()  // Someone replaced the file. Start over elsewhere.
@@ -119,6 +129,10 @@ enum FlightAssets {
             try fm.createDirectory(at: directory, withIntermediateDirectories: true,
                                    attributes: [.posixPermissions: 0o700])
         } catch { throw Problem.storage }
+        // What an earlier version of the app kept is of no use any more.
+        for old in (try? fm.contentsOfDirectory(atPath: parent.path)) ?? [] where old.hasPrefix("support-") && !old.hasPrefix(folder) {
+            try? fm.removeItem(at: parent.appendingPathComponent(old))
+        }
         var digests = [String:Data]()
         var downloaded = 0
         progress(0)
@@ -185,19 +199,18 @@ enum FlightAssets {
 
     static func ticket(for request: Data) async throws -> Data {
         try Task.checkCancellation()
-        let post = try ticketRequest(request)
-        try await requireWiFi()
+        // A few kilobytes, so any network will do.
         let result = try await Transfer(limit: ticketLimit, failure: .apple)
-            .fetch(post, using: configuration())
+            .fetch(ticketRequest(request), using: configuration(cellular: true))
         try Task.checkCancellation()
         return try parseTicket(result)
     }
 
-    static func assetRequest(_ file: Asset, from source: URL = sources[0], after count: Int = 0) -> URLRequest {
+    static func assetRequest(_ file: Asset, from source: URL = sources[0], after count: Int = 0, cellular: Bool = false) -> URLRequest {
         var request = URLRequest(url: source.appendingPathComponent(file.name))
         if count > 0 { request.setValue("bytes=\(count)-", forHTTPHeaderField: "Range") }
         request.setValue("iOSDive/1", forHTTPHeaderField: "User-Agent")
-        request.allowsCellularAccess = false
+        request.allowsCellularAccess = cellular
         return request
     }
 
@@ -207,7 +220,6 @@ enum FlightAssets {
               let nonce = d["Cryptex1,Nonce"] as? Data, !nonce.isEmpty,
               let id = d["Cryptex1,UDID"] as? Data, !id.isEmpty else { throw Problem.request }
         var req = URLRequest(url: controller)
-        req.allowsCellularAccess = false
         req.httpMethod = "POST"
         req.httpBody = body
         req.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
@@ -259,14 +271,14 @@ enum FlightAssets {
         throw CancellationError()
     }
 
-    static func configuration() -> URLSessionConfiguration {
+    static func configuration(cellular: Bool = false) -> URLSessionConfiguration {
         let c = URLSessionConfiguration.ephemeral
         c.httpCookieStorage = nil
         c.httpShouldSetCookies = false
         c.urlCredentialStorage = nil
         c.urlCache = nil
         c.requestCachePolicy = .reloadIgnoringLocalCacheData
-        c.allowsCellularAccess = false
+        c.allowsCellularAccess = cellular
         c.waitsForConnectivity = false
         c.timeoutIntervalForRequest = 20
         c.timeoutIntervalForResource = 600

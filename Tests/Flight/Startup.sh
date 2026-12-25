@@ -10,7 +10,8 @@ swiftfile="$work/Start.swift"
 cat >"$swiftfile" <<'SWIFT'
 import Foundation
 import CoreGraphics
-enum Scenario:CaseIterable { case staleFront, vpnOff, vpnLooked, vpnSlow, vpnOffCheck, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled }
+enum Scenario:CaseIterable { case staleFront, vpnOff, vpnLooked, vpnSlow, vpnOffCheck, signedOut, unpaired, micDenied, locked, routeFails, departed, refused, unknownContext, wrongApp, good, changing, stillBlocked, delayed, stale, rejectedPair, failureAfterVerify, goodCheck, routeLost, cancelBeforeRetry, lostAfterRestore, missing, staleImage, ambiguousImage, approved, preinstalled, unknownAfter, changedLater, ticketDenied, cancelledDownload, authMissing, installFailure, noSecondWrite, wrongAppAfter, wifiRequired, assetsFailed, cancelAfterTicket, otherInstall, inventoryFail, devOff, lostReply, refusedWrite, lateService, invisibleImage, developerOff, silentPort, movedPort, stalledOnce, cellularCheck, readerStalled, cellOffer, cellSetup, cellKept, cellStubborn, cellTimeout }
+let cells:Set<Scenario>=[.cellOffer,.cellSetup,.cellKept,.cellStubborn,.cellTimeout]
 @MainActor var scenario=Scenario.good
 @MainActor var trace:[String]=[]
 enum State { case active, inactive, foregroundActive, idle, waking, denied, ok }
@@ -43,20 +44,25 @@ enum FlightPort {
 }
 @MainActor class FlightPath {
     enum Kind {case wifi,cellular,offline,other,unknown}
-    var kind:Kind = [.changing,.stillBlocked,.lostAfterRestore,.cellularCheck].contains(scenario) ? .cellular : .wifi
+    var kind:Kind = FlightPath.next ?? ([.changing,.stillBlocked,.lostAfterRestore,.cellularCheck].contains(scenario) || cells.contains(scenario) ? .cellular : .wifi)
+    static var next:Kind?
+    static weak var current:FlightPath?
+    init(){Self.current=self}
     var stages:[String]=[]
     func fact(_ name:String,_ value:String){}
     func mark(_ stage:String,_ mask:Int = -3,note:String?=nil){
         stages.append(stage)
         if stage=="waiting-off" { kind = .offline }
-        if stage=="waiting-on" { kind = .cellular }
+        if stage=="waiting-on",scenario != .cellTimeout { kind = .cellular }
     }
 }
 @MainActor enum FlightAssets {
     enum Problem:Error {case wifi,mirror,denied; var fault:FlightFault {self == .wifi ? .supportWiFi : self == .mirror ? .download : .denied}}
     static var downloaded:URL?, source="test"
-    static func discard(){trace.append("discard");if let downloaded {try? FileManager.default.removeItem(at:downloaded)}}
-    static func prepare(progress:@escaping @Sendable (Int)->Void) async throws -> URL {
+    static var kept:Bool {scenario == .cellKept}
+    static func prepare(cellular:Bool,progress:@escaping @Sendable (Int)->Void) async throws -> URL {
+        // Only what its owner tapped may cost them cellular data, and offline there is nothing to get.
+        if cells.contains(scenario),!kept {precondition(cellular && FlightPath.current?.kind == .cellular)}
         trace.append("download")
         if scenario == .cancelledDownload {throw CancellationError()}
         if scenario == .assetsFailed {throw Problem.mirror}
@@ -69,6 +75,7 @@ enum FlightPort {
     }
     static func ticket(for request:Data) async throws -> Data {
         precondition(request == Data([42]))
+        precondition([.wifi,.cellular].contains(FlightPath.current?.kind))
         trace.append("ticket")
         if scenario == .ticketDenied {throw Problem.denied}
         if scenario == .cancelAfterTicket {withUnsafeCurrentTask{$0?.cancel()}}
@@ -79,6 +86,7 @@ enum FlightPort {
 enum SessionNotices {static func requestIfNeeded()async{}}
 struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class FlightDriver {
+    func refresh()async->Bool {trace.append("refresh");return true}
     func installedImageStatus()async->Int32 {scenario == .invisibleImage ? 0 : 1}
     func close()async {trace.append("driver-off")}
     func prepare()async {}
@@ -93,7 +101,9 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
         case .invisibleImage:return trace.contains("install") ? .ready:.missing
         case .refusedWrite:return .missing
         case .otherInstall,.lostReply: return trace.contains("install") ? .ready:.missing
-        case .missing,.changedLater: return .missing
+        case .cellSetup,.cellKept: return trace.contains("refresh") ? .ready:trace.contains("install") ? .alreadyInstalled:.missing
+        case .cellStubborn: return trace.filter{$0=="route"}.count==2 ? .ready:trace.contains("install") ? .partial:.missing
+        case .missing,.changedLater,.cellOffer,.cellTimeout: return .missing
         case .ambiguousImage:return .unknown
         case .staleImage: return .alreadyInstalled
         case .unknownAfter: return trace.contains("install") ? .unknown:.missing
@@ -127,6 +137,8 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
             switch scenario {
             case .changing,.lostAfterRestore:return attempt<=2 ? (.dial,.refused):(.done,.none)
             case .stillBlocked,.refused,.cancelBeforeRetry,.cellularCheck:return (.dial,.refused)
+            // iOS takes no new link while cellular is the only network.
+            case _ where cells.contains(scenario):return FlightPath.current?.kind == .cellular ? (.dial,.refused):(.done,.none)
             case .delayed:return attempt==1 ? (.dial,.timeout):(.done,.none)
             case .rejectedPair:return (.verify,.rejected)
             case .failureAfterVerify:return (.tunnel,.timeout)
@@ -176,6 +188,7 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     var checking=false,checked=false,restoreData=false,link:FlightPath?,connector:FlightConnector?
     enum Follow {case retry, prepare, start}
     var follow:Follow?,tries=0,prepared=false,resume=false,wanted=false,stranger:Int32?,stuck=false,rejoins=0,spoken=0,lastApp:String?,outside:Int32=0,ask:Int?
+    var agreed=false,aloft=false
     var needsPairing=false, installedHere=false,preparing=false,readyForLogin=false,supportStep:SupportStep = .idle
     var retiredReads=[String:Int](),recoveryCount=0
     var ticket=UUID(), tunnel:RecoveryTunnel?, driver:FlightDriver?
@@ -190,9 +203,17 @@ struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
     func present(_ id:UUID){trace.append("present");watchdog?.cancel()}
     func finish(_ problem:FlightFault?,code:String){fault=problem;audit(code);watchdog?.cancel()}
     func stop(){finish(nil,code:"stop")}
+    func goOn(){
+        precondition(follow == .prepare);follow=nil
+        FlightPath.next = .offline;aloft=true
+        begin(test:true,prepare:true);FlightPath.next=nil
+    }
     func back(){phase = .idle;if let fault,fault.awaitsReturn {again(fault)}}
 SWIFT
 sed -n '/^    func start(){/,/^    private func present(_ id:UUID){/p' iOS/App/FlightLive.swift | sed '$d' >> "$swiftfile"
+# One scene waits for its owner in vain. A minute of that shows nothing more.
+grep -q 'preparing ? 60:32' "$swiftfile"
+sed -i.bak 's/preparing ? 60:32/preparing ? 4:32/' "$swiftfile"
 echo '}' >> "$swiftfile"
 cat iOS/App/StartGate.swift >> "$swiftfile"
 cat >> "$swiftfile" <<'SWIFT'
@@ -213,7 +234,7 @@ cat >> "$swiftfile" <<'SWIFT'
             FlightDriver.attempt=0;FlightDriver.reopened=0
             trace=[];scenario=s
             let c=Startup()
-            let setup:[Scenario]=[.lateService,.invisibleImage,.lostReply,.refusedWrite,.otherInstall,.approved,.unknownAfter,.preinstalled,.ticketDenied,.cancelledDownload,.authMissing,.installFailure,.noSecondWrite,.wrongAppAfter,.wifiRequired,.assetsFailed,.cancelAfterTicket]
+            let setup:[Scenario]=[.lateService,.invisibleImage,.lostReply,.refusedWrite,.otherInstall,.approved,.unknownAfter,.preinstalled,.ticketDenied,.cancelledDownload,.authMissing,.installFailure,.noSecondWrite,.wrongAppAfter,.wifiRequired,.assetsFailed,.cancelAfterTicket,.cellSetup,.cellStubborn,.cellTimeout]
             FlightAssets.downloaded=nil
             if setup.contains(s) {
                 c.signedIn=false
@@ -221,7 +242,7 @@ cat >> "$swiftfile" <<'SWIFT'
                 precondition(trace.isEmpty) // Cannot install without a previous offer.
                 c.supportStep = .offer
                 c.prepareControls()
-            } else if [.goodCheck,.missing,.staleImage,.ambiguousImage,.vpnOffCheck].contains(s) {
+            } else if [.cellOffer,.cellKept,.goodCheck,.missing,.staleImage,.ambiguousImage,.vpnOffCheck].contains(s) {
                 c.signedIn=false
                 c.checkConnection()
             } else {c.start()}
@@ -230,6 +251,14 @@ cat >> "$swiftfile" <<'SWIFT'
                 c.call?.cancel()
             }
             await c.call?.value
+            if s == .cellKept {
+                // Straight on from the check, still in Airplane Mode and without a tap.
+                precondition(!c.agreed && c.restoreData && c.supportStep == .checking)
+                trace=[]
+                c.goOn()
+                precondition(c.restoreData && !c.aloft)
+                await c.call?.value
+            }
             if [.vpnOff,.vpnLooked,.vpnSlow,.vpnOffCheck].contains(s) {
                 // Only the owner can connect it, so nothing happens until they return.
                 precondition(c.fault==FlightFault.routeOff && c.follow == nil && c.tries==0 && !trace.contains("open"))
@@ -254,9 +283,8 @@ cat >> "$swiftfile" <<'SWIFT'
             if again.contains(s) {precondition(c.follow == .retry && c.tries==1,"\(s) \(String(describing:c.follow))")}
             if never.contains(s) {precondition(c.follow == nil && c.tries==0,"\(s) \(String(describing:c.follow))")}
             if let url=FlightAssets.downloaded {
-                // Kept for another try, and removed once iOS has the image.
-                precondition(FileManager.default.fileExists(atPath:url.path) != c.checked)
-                precondition(c.checked == trace.contains("discard"))
+                // Kept, because iOS can need the image again after a restart.
+                precondition(FileManager.default.fileExists(atPath:url.path))
                 try? FileManager.default.removeItem(at:url)
             }
             if setup.contains(s) {
@@ -274,7 +302,18 @@ cat >> "$swiftfile" <<'SWIFT'
                 case .otherInstall:precondition(c.checked && !c.installedHere && c.link?.stages.contains("image-arrived-elsewhere")==true)
                 case .approved:
                     precondition(c.installedHere && c.checked && c.readyForLogin)
-                    precondition(trace == ["opening","pairing","download","route","open","connected","request","ticket","install","driver-off","route-off","route","open","connected","context","discard","check-passed"])
+                    precondition(trace == ["opening","pairing","download","route","open","connected","request","ticket","install","driver-off","route-off","route","open","connected","context","check-passed"])
+                case .cellSetup:
+                    precondition(c.installedHere && c.checked && !c.restoreData && c.supportStep == .verifying)
+                    // Airplane Mode once. The installation and what follows use the link from then.
+                    precondition(trace.filter{!["open","search"].contains($0)} == ["opening","pairing","download","route","connected","request","ticket","install","refresh","context","check-passed"],"\(trace)")
+                    precondition(c.link!.stages.filter{$0.hasPrefix("waiting")} == ["waiting-off","waiting-on"] && c.link!.stages.contains("verified-in-place"))
+                case .cellStubborn:
+                    // The list never named the new services, so it takes a new link after all.
+                    precondition(c.checked && trace.filter{$0=="install"}.count==1 && trace.filter{$0=="route"}.count==2 && trace.filter{$0=="refresh"}.count==3)
+                    precondition(c.link!.stages.filter{$0.hasPrefix("waiting")} == ["waiting-off","waiting-on","waiting-off","waiting-on"] && !c.restoreData)
+                case .cellTimeout:
+                    precondition(c.fault==FlightFault.networkChange && c.restoreData && !trace.contains("ticket") && !trace.contains("install") && c.supportStep == .signing)
                 case .preinstalled:precondition(!trace.contains("request") && c.checked)
                 case .wifiRequired:precondition(!trace.contains("route") && !c.checked && c.fault==FlightFault.supportWiFi)
                 case .wrongAppAfter:precondition(trace.contains("install") && c.checked && c.stranger==77)
@@ -286,6 +325,12 @@ cat >> "$swiftfile" <<'SWIFT'
                 case .installFailure:precondition(!trace.contains("driver-off") && trace.contains("install") && !c.checked)
                 default:fatalError()
                 }
+            } else if s == .cellKept {
+                precondition(trace == ["opening","pairing","download","route","open","connected","request","ticket","install","refresh","context","check-passed"],"\(trace)")
+                precondition(c.checked && !c.restoreData && c.link!.stages.filter{$0.hasPrefix("waiting")} == ["waiting-on"])
+            } else if s == .cellOffer {
+                // Nothing is downloaded over cellular before its owner says so.
+                precondition(c.supportStep == .offer && c.follow == nil && c.fault==nil && c.restoreData && !trace.contains("download") && trace.last=="setup-needed")
             } else if s == .changing {
                 precondition(trace == ["opening","pairing","route","open","open","open","connected","context","context","present"])
                 precondition(c.link?.stages.contains("restored")==true && !c.restoreData)
