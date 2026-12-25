@@ -17,7 +17,7 @@ let log = Log()
 // MARK: The native library
 struct FlightReach { var stage: Int32 = 0, cause: Int32 = 0, stage_ms: UInt32 = 0, total_ms: UInt32 = 0 }
 struct FlightSweep { var tried: UInt32 = 0, silent: UInt32 = 0, total_ms: UInt32 = 0 }
-nonisolated(unsafe) var links = 0, slow: UInt32 = 0, front = #"{"ok":true,"pid":77}"#
+nonisolated(unsafe) var links = 0, slow: UInt32 = 0, lazy = 0, front = #"{"ok":true,"pid":77}"#
 typealias Words = UnsafeMutablePointer<CChar>
 func flight_reach_open(_ port: UInt16, _ bytes: UnsafePointer<UInt8>?, _ count: Int, _ stop: UnsafePointer<UInt8>?, _ out: inout FlightReach) -> OpaquePointer? {
     links += 1
@@ -33,7 +33,7 @@ func flight_context_new() -> OpaquePointer? { OpaquePointer(bitPattern: 900 + li
 func flight_context_reset(_ c: OpaquePointer) { log.add("reader reset") }
 /// With a device, iOS is told to switch accessibility off.
 func flight_context_free(_ c: OpaquePointer, _ d: OpaquePointer?, _ ms: UInt32) { log.add(d == nil ? "reader closed" : "accessibility off \(name(d))") }
-func flight_context_read(_ c: OpaquePointer, _ d: OpaquePointer, _ ms: UInt32) -> Words? { if slow > 0 { usleep(slow * 1000) }; return strdup(front) }
+func flight_context_read(_ c: OpaquePointer, _ d: OpaquePointer, _ ms: UInt32) -> Words? { if slow > 0 { usleep(slow * 1000) }; if lazy == Int(bitPattern: d) { usleep(700_000) }; return strdup(front) }
 func flight_names_new() -> OpaquePointer? { OpaquePointer(bitPattern: 800) }
 func flight_names_free(_ n: OpaquePointer?) {}
 func flight_names_load(_ n: OpaquePointer?, _ d: OpaquePointer) -> Bool { true }
@@ -207,7 +207,7 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         slow = 0
         front = #"{"ok":true,"pid":77}"#
         (one, driver) = await live()
-        slow = 250
+        lazy = links
         let past = driver
         Task.detached { _ = await past.current() }
         let swapped = await one.begin(past)

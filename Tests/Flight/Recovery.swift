@@ -40,7 +40,7 @@ class Feed {
 @main @MainActor final class Trial {
     let ticket=UUID(),app=FakeApp()
     var phase=State.live,now=4.0,lastContext=0.0,changed=0.0,pid:Int32=42,revision:UInt64=1
-    var capture:Capture?=Capture(),driver:FlightDriver?=FlightDriver(),tunnel:Route?=Route(),session:Feed?=Feed()
+    var capture:Capture?=Capture(),driver:FlightDriver?=FlightDriver(),others=[FlightDriver](),tunnel:Route?=Route(),session:Feed?=Feed()
     var retiredReads=[String:Int](),link:Report?=Report()
     var lastApp:String?,outside:Int32=0,stranger:Int32?,stuck=false,switches=0
     var monitor:Task<Void,Never>?, pending=false,arriving=0.0,recovery=ControlRecovery(),recoveryCount=0,messages=[SessionNotices.Event]()
@@ -67,8 +67,8 @@ class Feed {
         precondition(t.mediaReady(t.ticket) && t.ready(t.ticket) && old.resets==2)
         precondition(t.recoveryCount==0 && t.session?.fences==0)
         t.advance(12)
-        for _ in 0..<200 where t.driver===old || t.recovery.paused || t.driver?.prepared != 1 {try await Task.sleep(for:.milliseconds(25))}
-        precondition(t.driver !== old && old.closed && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
+        for _ in 0..<200 where t.driver===old || t.recovery.paused || t.driver?.prepared != 1 || !t.others.isEmpty {try await Task.sleep(for:.milliseconds(25))}
+        precondition(t.driver !== old && old.closed && t.others.isEmpty && t.driver?.prepared==1 && t.ready(t.ticket) && !t.ready(UUID()))
         precondition(t.recoveryCount==1 && t.session?.fences==1 && t.session?.revisions==1)
         precondition(t.messages.isEmpty)
         // An app that opens by itself starts a new view. One the session asked
