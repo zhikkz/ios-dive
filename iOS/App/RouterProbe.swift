@@ -12,6 +12,9 @@ enum RouterProbe {
         case missed
         /// It only said something.
         case idle
+        /// The server doesn't run this model like that. Another one may work.
+        case refused(String)
+        /// Wrong key, no credit or no connection, so no model would work.
         case failed(String)
     }
     private static let target = (column: 2, row: 1), columns = 3, rows = 4
@@ -54,14 +57,15 @@ enum RouterProbe {
         let start = ContinuousClock.now, data: Data, response: URLResponse
         do { (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()) } catch {
             let server = setup.server
-            guard (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil, nil) }
+            guard (error as? URLError)?.code != .timedOut else { return (.refused(L("No answer in time.")), nil, nil) }
             let fault = FlightFault.silent(server, error)
             return (.failed(([fault.message] + fault.steps.prefix(server.near ? 3 : 1)).joined(separator: " ")), nil, nil)
         }
         let spent = (ContinuousClock.now - start) / .seconds(1)
         func turned(_ status: Int, _ words: String) -> (Outcome, OwnServer?, RouterCall.Refusal?) {
             let server = setup.server, after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
-            return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words),
+            let why = FlightFault.declined(by: server.host, status: status, words: words).message
+            return ([401, 402, 429, 503].contains(status) ? .failed(why) : .refused(why), server.after(status, words),
                     Patience.busy(status) ? .init(status: status, words: words, after: after) : nil)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0

@@ -33,7 +33,7 @@ struct ModelPicker: View {
         VStack(alignment: .leading, spacing: 24) {
             finder(Array(open))
             if list.all(at: server).isEmpty {
-                Text("This server doesn’t say which models it has. Type a name above and add it.").modifier(SmallPrint())
+                if list.asked { Text("This server doesn’t say which models it has. Type a name above and add it.").modifier(SmallPrint()) }
             } else if all.isEmpty { Text("No match.").modifier(SmallPrint()) }
             if !added.isEmpty { FlightSection(title: "Added by you", inset: 18) { ForEach(added) { row($0, mine: true) } } }
             if !tested.isEmpty {
@@ -184,6 +184,8 @@ struct ModelPicker: View {
             return result.setup
         case .missed: failed(.missed, L("Missed the target. It may not suit this."))
         case .idle: failed(.idle, L("It answered without taking the step. The model or its server may not support tools."))
+        // Something about this model, such as no support for pictures. The others may do.
+        case .refused(let why): failed(.idle, why)
         case .failed(let why): trouble = Trouble(name: model.id, words: why, setup: alone ? result.setup : nil)
         }
         return nil
@@ -221,9 +223,9 @@ struct EarsPicker: View {
         }
         .onDisappear { work?.cancel(); testing = nil }
     }
-    private var note: LocalizedStringKey {
-        list.listeners.isEmpty ? "This server names no speech model. If it has one, add it by its full name."
-            : "\(L("The sound of your voice then goes to %@. A tap tests a model with a sentence in the voice of iOS.", server.host))"
+    private var note: LocalizedStringKey? {
+        guard !list.listeners.isEmpty else { return list.asked ? "This server names no speech model. If it has one, add it by its full name." : nil }
+        return "\(L("The sound of your voice then goes to %@. A tap tests a model with a sentence in the voice of iOS.", server.host))"
     }
     private func row(_ name: String) -> some View {
         VStack(alignment: .leading, spacing: 0) {

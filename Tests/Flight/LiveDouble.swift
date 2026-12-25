@@ -88,7 +88,7 @@ extension AgentServer {
 enum OwnVault { static func read(_ server: OwnServer) -> String? { nil } }
 enum PhoneSpeech { @discardableResult static func ready(_ language: String?) async throws -> Bool { true } }
 enum RouterProbe {
-    enum Outcome { case hit(seconds: Double), turned(pixels: Bool, seconds: Double), missed, idle, failed(String) }
+    enum Outcome { case hit(seconds: Double), turned(pixels: Bool, seconds: Double), missed, idle, refused(String), failed(String) }
     static func run(_ setup: RouterSetup, key: String? = nil) async -> (outcome: Outcome, setup: RouterSetup) {
         try? await Task.sleep(for: .milliseconds(200))
         return (setup.hands.id == "blind" ? .idle : .hit(seconds: 1.2), setup)
@@ -100,6 +100,17 @@ enum EarsProbe {
         try? await Task.sleep(for: .milliseconds(200))
         return setup.ears == "deaf" ? .nothing : .heard("Open Maps.", seconds: 0.6)
     }
+}
+// The real ones belong to files that use the network.
+extension RouterSetup {
+    var fitted: RouterModel {
+        var hands = hands
+        hands.pixels = tuning.pixels ?? hands.pixels
+        return hands
+    }
+}
+extension FlightFault {
+    static func silent(_ server: OwnServer, _ error: Error) -> Self { .silent(server.host, near: server.near) }
 }
 enum RouterCatalog {
     static let server = try! OwnServer.read("192.168.1.20:11434")
@@ -152,6 +163,7 @@ enum RouterCatalog {
     private var frozen=false
     @Published var installedHere=false
     @Published var checked=false
+    var aloft=false
     var checking=false
     @Published var readyForLogin=false
     @Published var supportStep:SupportStep = .idle

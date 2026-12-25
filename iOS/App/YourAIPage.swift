@@ -14,6 +14,9 @@ struct YourAIPage: View {
     let pairServer: (AgentServer, Data) -> String?
     let close: () -> Void
     @State private var own = RouterSetup.own
+    /// The first server is being entered. The form stays until its owner is done
+    /// with it, because it also gets speech recognition ready.
+    @State private var adding = RouterSetup.own == nil
 
     var body: some View {
         FlightPage(title: "Your AI", id: "ai.done", close: close) {
@@ -25,14 +28,15 @@ struct YourAIPage: View {
             switch brain {
             case .own:
                 // Its value may still be read while the page goes away.
-                if let given = own { OwnSections(setup: Binding(get: { own ?? given }, set: { own = $0 }), save: save, forget: remove) }
-                else { OwnForm(former: nil, save: save, done: close) }
+                if !adding, let given = own { OwnSections(setup: Binding(get: { own ?? given }, set: { own = $0 }), save: save, forget: remove) }
+                else { OwnForm(former: nil, save: save) { adding = false } }
             case .skydive: Text("OpenAI hears you and sees your screen.").modifier(SmallPrint())
             case .agent: AgentForm(save: pairServer, done: close)
             }
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: own) { _, next in if let next { RouterSetup.own = next } }
+        .onChange(of: brain) { adding = own == nil }
     }
     private func save(_ next: RouterSetup, _ key: String?) -> String? {
         let trouble = connect(next, key)
@@ -41,7 +45,7 @@ struct YourAIPage: View {
     }
     private func remove(_ server: OwnServer) -> String? {
         let trouble = forget(server)
-        if trouble == nil { own = RouterSetup.own }
+        if trouble == nil { own = RouterSetup.own; adding = own == nil }
         return trouble
     }
 }
@@ -59,11 +63,11 @@ private struct OwnSections: View {
                 FlightRow(title: "Address and key", note: "\(setup.server.host)", icon: "network", hue: .sky) { RowArrow() }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.address")
-            NavigationLink { HandsPage(setup: $setup) } label: {
+            NavigationLink { Later { HandsPage(setup: $setup) } } label: {
                 FlightRow(title: "Sees and taps", note: "\(setup.hands.name)", icon: "hand.tap.fill", hue: .mint) { RowArrow() }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.hands")
-            NavigationLink { EarsPage(setup: $setup) } label: {
+            NavigationLink { Later { EarsPage(setup: $setup) } } label: {
                 FlightRow(title: "Hears you", note: setup.ears.map { "\(RouterSetup.title($0))" } ?? "This iPhone", icon: "ear.fill", hue: .rose) { RowArrow() }
             }
             .buttonStyle(RowButton()).accessibilityIdentifier("ai.ears")
@@ -109,6 +113,11 @@ private struct OwnSections: View {
     }
     /// In an order that stays when one of them is chosen.
     private var others: [RouterSetup] { RouterSetup.known.filter { $0.server.base != setup.server.base }.sorted { $0.server.base.absoluteString < $1.server.base.absoluteString } }
+}
+/// Made when it opens and not with the link to it, so it reads what is saved by then.
+private struct Later<Page: View>: View {
+    @ViewBuilder let page: () -> Page
+    var body: some View { page() }
 }
 /// Which model on the server sees and taps.
 private struct HandsPage: View {

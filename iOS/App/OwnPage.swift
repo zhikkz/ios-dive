@@ -49,6 +49,7 @@ struct OwnForm: View {
     let done: () -> Void
     @State private var address: String
     @State private var key = ""
+    /// The server in the address field, if there is a saved key for it.
     @State private var kept: String?
     /// The server that the key in the field is for. It is never sent to another.
     @State private var typedFor: String?
@@ -105,14 +106,16 @@ struct OwnForm: View {
                 }
                 .frame(maxWidth: 370).frame(maxWidth: .infinity)
                 if let server, let list {
-                    ModelPicker(setup: current(server) ?? RouterSetup(hands: .own("", at: server), server: server), chosen: current(server)?.hands.id,
-                                key: try? typedKey(), list: Binding(get: { self.list ?? list }, set: { self.list = $0 })) { finish($0) }
+                    ModelPicker(setup: current(server) ?? former?.moved(to: server, hearing: list.listeners) ?? RouterSetup(hands: .own("", at: server), server: server),
+                                chosen: current(server)?.hands.id, key: try? typedKey(), list: Binding(get: { self.list ?? list }, set: { self.list = $0 })) { finish($0) }
                 }
             }
         }
         .onDisappear { work?.cancel() }
         .onChange(of: address) {
             if let typedFor, let origin = server?.origin, origin != typedFor { key = "" }
+            // Another server that is saved already has its own.
+            if let server, server.origin != kept { kept = OwnVault.read(server) == nil ? nil : server.origin }
             changed()
         }
         .onChange(of: key) { typedFor = key.isEmpty ? nil : server?.origin; changed() }

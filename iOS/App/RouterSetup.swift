@@ -117,6 +117,18 @@ struct RouterSetup: Codable, Equatable, Sendable {
         try box.encodeIfPresent(tuned, forKey: .tuned)
         try box.encodeIfPresent(language, forKey: .language)
     }
+    /// The same settings at another address, such as a computer with a new number.
+    /// The model is chosen again, and `ears` are what that server can listen with.
+    func moved(to server: OwnServer, hearing ears: [String]) -> Self? {
+        // What was set for OpenRouter means nothing elsewhere, nor the other way round.
+        guard server.market == self.server.market else { return nil }
+        var next = self
+        next.server = server
+        next.hands = .own("", at: server)
+        next.tuning.pixels = nil
+        if let ear = next.ears, !ears.contains(ear) { next.ears = nil }
+        return next
+    }
     /// The same settings for another model. How its taps count is its own.
     func with(_ hands: RouterModel) -> Self {
         var next = self

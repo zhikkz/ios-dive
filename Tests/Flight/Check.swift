@@ -243,7 +243,7 @@ import XCTest
         app.navigationBars["Advanced"].buttons.firstMatch.tap()
         visible(app, "1 changed")
         button(app, "ai.done").tap()
-        visible(app, "Claude Opus 5.6")
+        visible(app, "Claude Opus 5.6 · openrouter.ai")
         capture(app, "ai-settings")
     }
     /// A server for agents is paired with an address and a code, and only over https.

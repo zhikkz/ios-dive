@@ -232,7 +232,19 @@ cat >> "$swiftfile" <<'SWIFT'
         if wanted.first=="--list" {print(Scenario.allCases.map{"\($0)"}.joined(separator:"\n"));return}
         for s in Scenario.allCases where wanted.contains("\(s)") {
             FlightDriver.attempt=0;FlightDriver.reopened=0
-            trace=[];scenario=s
+            scenario=s
+            if s == .approved {
+                // Only the offer and the question about cellular are an answer to it.
+                for (fault,yes) in [(nil,true),(.supportWiFi,true),(.download,false),(.apple,false),(.storage,false)] as [(FlightFault?,Bool)] {
+                    let c=Startup()
+                    c.supportStep = .offer;c.fault=fault
+                    c.prepareControls()
+                    precondition(c.agreed==yes,"\(fault?.code ?? 0)")
+                    c.call?.cancel()
+                    await c.call?.value
+                }
+            }
+            trace=[]
             let c=Startup()
             let setup:[Scenario]=[.lateService,.invisibleImage,.lostReply,.refusedWrite,.otherInstall,.approved,.unknownAfter,.preinstalled,.ticketDenied,.cancelledDownload,.authMissing,.installFailure,.noSecondWrite,.wrongAppAfter,.wifiRequired,.assetsFailed,.cancelAfterTicket,.cellSetup,.cellStubborn,.cellTimeout]
             FlightAssets.downloaded=nil

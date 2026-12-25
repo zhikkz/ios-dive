@@ -297,7 +297,8 @@ import AVFAudio
     func prepareControls(){
         guard supportStep == .offer,phase == .idle,!signingIn,
               app.applicationState == .active,app.isProtectedDataAvailable,PairStore.present else {return}
-        fresh();prepared=true;agreed=true
+        // Try again after another problem never asked about cellular.
+        fresh();prepared=true;agreed=agreed || fault == nil || fault == .supportWiFi
         begin(test:true,prepare:true)
     }
     private func begin(test:Bool,prepare:Bool=false){

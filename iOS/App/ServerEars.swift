@@ -20,7 +20,7 @@ final class ServerEars: Listener, @unchecked Sendable {
     private let heard: AsyncThrowingStream<HeardWords, Error>, feed: AsyncThrowingStream<HeardWords, Error>.Continuation
     private let lock = NSLock()
     // All of these behind the lock.
-    private var sound = Data(), talking = false, failures = 0, closed = false
+    private var sound = Data(), talking = false, torn = false, failures = 0, closed = false
     private var waiting: (number: Int, words: HeardWords, job: Task<Void, Never>)?, count = 0
     private var pump: Task<Void, Never>?
 
@@ -89,7 +89,10 @@ final class ServerEars: Listener, @unchecked Sendable {
             let whole = sound
             sound = Data(sound.suffix(Self.rate / 2))
             talking = false
-            guard failures < Self.strikes, Self.worth(words.text) else { feed.yield(words); return }
+            // It already is, so the server would get that one without its first words.
+            let begins = !torn
+            torn = words.more
+            guard begins, failures < Self.strikes, Self.worth(words.text) else { feed.yield(words); return }
             count += 1
             let number = count
             waiting = (number, words, Task { [weak self, read] in

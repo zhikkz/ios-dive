@@ -71,7 +71,7 @@ import Foundation
         let start = LinkBox.clock
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
-                                                    ownServer, ownWrites, ownDeaf, market, ownLearns, ownAway, ownSilent, ownRefuses,
+                                                    ownServer, ownWrites, ownCorrects, ownDeaf, market, ownLearns, ownAway, ownSilent, ownRefuses,
                                                     ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films, cart, typesLong, scrollsOnce]
         await withTaskGroup(of: Void.self) { group in
             // They share one thread. All at once, a slow machine would fall behind their clocks.
@@ -141,6 +141,32 @@ import Foundation
         scene.desk.hear("打开地图", final: true)
         await scene.until("the app") { scene.gestures == [.open("地图")] }
         scene.check("at once", LinkBox.clock - before < 0.25 && scene.desk.others.filter { $0.url.path.hasSuffix("/audio/transcriptions") }.count == sent.count)
+        scene.end()
+    }
+    /// A correction may be about the very next step, so that waits for the server, too.
+    static func ownCorrects() async {
+        let scene = own("ownCorrects") { $0.ears = "whisper-1" }
+        var page = 0
+        scene.shows = { _ in page += 1; return Scene.screen(page) }
+        scene.desk.writes = { _ in "回到桌面以后，帮我订第一个。" }
+        scene.desk.writing = 0
+        scene.desk.answer = { _, desk in
+            desk.request(desk.asked.count - 1).contains("我要第二个") ? [.say("选好了。")] : [.step("tap", #"{"target":"下一步","x":500,"y":\#(100 + 60 * (desk.asked.count % 12))}"#)]
+        }
+        await scene.start()
+        scene.desk.hear("回到桌面以后帮我订第一个", final: true)
+        await scene.until("two taps") { scene.gestures.count >= 2 }
+        scene.desk.writes = { _ in "不对，我要第二个。" }
+        scene.desk.writing = 2.4
+        scene.desk.hear("不对我要第二个")
+        await scene.pause(0.12)
+        let done = scene.gestures.count
+        await scene.pause(0.5)
+        scene.desk.hear("不对我要第二个", final: true)
+        await scene.pause(2)
+        scene.check("steps wait", scene.gestures.count == done && scene.said.isEmpty)
+        await scene.until("the correction") { scene.said == ["选好了。"] }
+        scene.check("nothing in between", scene.gestures.count == done)
         scene.end()
     }
     /// That model isn't there. The words of the iPhone count, and the report says so.

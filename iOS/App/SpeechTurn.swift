@@ -7,6 +7,8 @@ struct HeardWords: Equatable, Sendable {
     let finished: Double
     /// The newest phrase alone, where a sentence can have several.
     var latest: String?
+    /// The next sentence has begun already.
+    var more = false
 }
 
 /// Something that turns the microphone into words during a call.

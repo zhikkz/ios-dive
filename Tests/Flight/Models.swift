@@ -83,6 +83,12 @@ import Foundation
         first.tuning.pixels = true; first.tuning.thinking = .low
         precondition(first.with(.own("else", at: home)).tuning.pixels == nil && first.with(.own("else", at: home)).tuning.thinking == .low && first.with(.own("else", at: home)).ears == "whisper-1")
         precondition(first.with(first.hands) == first)
+        // The computer got a new number. Everything but the model stays, as far as it can still listen.
+        let next = try! OwnServer.read("192.168.1.35:11434")
+        first.language = "zh"; first.instant = false
+        let moved = first.moved(to: next, hearing: ["whisper-1"])!
+        precondition(moved.server == next && moved.hands.id.isEmpty && moved.ears == "whisper-1" && moved.language == "zh" && !moved.instant && moved.tuning.thinking == .low && moved.tuning.pixels == nil)
+        precondition(first.moved(to: next, hearing: [])!.ears == nil && first.moved(to: .openRouter, hearing: ["whisper-1"]) == nil)
         var list = ModelList()
         _ = list.add("mine", at: home)
         ModelList.save(list, for: home)
@@ -169,7 +175,7 @@ import Foundation
         func send(_ sound: Data) {}
         func next() async throws -> HeardWords? { for try await one in words { return one }; throw CancellationError() }
         func close() { feed.finish(throwing: CancellationError()) }
-        func say(_ text: String, final: Bool = false) { feed.yield(HeardWords(text: text, final: final, finished: final ? 1 : 0, latest: text)) }
+        func say(_ text: String, final: Bool = false, more: Bool = false) { feed.yield(HeardWords(text: text, final: final, finished: final ? 1 : 0, latest: text, more: more)) }
         func fail() { feed.finish(throwing: URLError(.networkConnectionLost)) }
     }
     final class Server: @unchecked Sendable {
@@ -228,6 +234,20 @@ import Foundation
         precondition(heard.text == "还有明天的闹钟", "\(heard.text)")
         try! await Task.sleep(for: .milliseconds(20))
         precondition(server.missed == 1)
+        ears.close()
+
+        // Somebody who never pauses is cut off somewhere. The server would miss the first words of what follows.
+        (phone, ears, server) = await scene { _ in "只听到后半句的天气" }
+        phone.say("帮我看看北京的天气", final: true, more: true)
+        phone.say("然后告诉")
+        texts = [await next(ears), await next(ears)]
+        precondition(texts.map(\.text) == ["帮我看看北京的天气", "然后告诉"])
+        phone.say("然后告诉我妹妹明天的天气", final: true)
+        heard = await next(ears)
+        precondition(heard.text == "然后告诉我妹妹明天的天气" && server.asked.count <= 1)
+        phone.say("再看看后天的天气", final: true)
+        heard = await next(ears)
+        precondition(heard.text == "只听到后半句的天气")
         ears.close()
 
         // It fails three times, and then nobody waits for it any more.

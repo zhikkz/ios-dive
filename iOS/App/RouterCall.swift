@@ -366,7 +366,9 @@ import Foundation
     /// step, so that waits until the sentence is over, or for six seconds.
     private func hold() {
         if heldAt == 0 { heldAt = now; counters["held", default: 0] += 1 }
-        holdUntil = min(now + 1.4, heldAt + 6)
+        // A speech model on the server may take its time with the sentence, too.
+        let more = setup.ears != nil && !setup.streams ? ServerEars.limit : 0
+        holdUntil = min(now + 1.4 + more, heldAt + 6 + more)
     }
     override func held() async {
         while now < holdUntil, active, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(20)) }

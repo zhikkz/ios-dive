@@ -163,7 +163,7 @@ final class PhoneEars: Listener, @unchecked Sendable {
             case .wait: return nil
             case .settle(let end): return analyzer.map { (end, $0) }
             case .done(let text):
-                feed.yield(HeardWords(text: text, final: true, finished: 1, latest: latest))
+                feed.yield(HeardWords(text: text, final: true, finished: 1, latest: latest, more: !turn.words.isEmpty))
                 if !turn.words.isEmpty { pass() }
                 return nil
             }
