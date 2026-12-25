@@ -250,6 +250,13 @@ import Foundation
         precondition(heard.text == "只听到后半句的天气")
         ears.close()
 
+        // Speech models make whole sentences up. The iPhone heard two words.
+        (phone, ears, server) = await scene { _ in "Thanks for watching! Please subscribe to my channel and share this video with all of your friends." }
+        phone.say("看看天气", final: true)
+        heard = await next(ears)
+        precondition(heard.text == "看看天气" && heard.final && server.asked.count == 1)
+        ears.close()
+
         // It fails three times, and then nobody waits for it any more.
         (phone, ears, server) = await scene { _ in throw URLError(.badServerResponse) }
         for turn in 1...5 {

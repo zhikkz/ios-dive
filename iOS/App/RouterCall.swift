@@ -367,7 +367,7 @@ import Foundation
     private func hold() {
         if heldAt == 0 { heldAt = now; counters["held", default: 0] += 1 }
         // A speech model on the server may take its time with the sentence, too.
-        let more = setup.ears != nil && !setup.streams ? ServerEars.limit : 0
+        let more: Double = setup.ears != nil && !setup.streams ? ServerEars.limit : 0
         holdUntil = min(now + 1.4 + more, heldAt + 6 + more)
     }
     override func held() async {
