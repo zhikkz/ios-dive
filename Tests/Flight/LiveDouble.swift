@@ -257,6 +257,7 @@ enum RouterCatalog {
         phase = .sharing
     }
     func stop() { phase = .idle;checking=false;supportStep = .idle }
+    func ending() {}
     func signIn(_ next: Brain? = nil) {
         precondition(!signingIn && phase == .idle)
         if let next { use(next) }
