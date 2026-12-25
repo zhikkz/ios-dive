@@ -181,6 +181,24 @@ pub fn stop_streams() {
     });
 }
 
+/// Ends what is open on the tunnel, then the tunnel, so the device lets go of its touch screen and keyboard now. Ending
+/// the runtime alone drops everything that wasn't sent yet, and a VPN that carries the tunnel may be gone a moment later.
+async fn hang_up(link: &mut Link) {
+    link.hid = None;
+    link.keys = None;
+    end(&mut link.handle).await;
+}
+
+/// The tunnel's end, once what was dropped before has gone out.
+async fn end(handle: &mut AdapterHandle) {
+    let _ = tokio::time::timeout(Duration::from_millis(600), async {
+        // Answered in turn, so after every connection that was dropped before.
+        drop(handle.bind_udp(0).await);
+        let _ = handle.close().await;
+        tokio::time::sleep(Duration::from_millis(120)).await;
+    }).await;
+}
+
 /// The stack this library's work gets. The tunnel's network stack puts large buffers on it: on
 /// a caller's own thread (a dispatch worker has 512 KB) that overflowed.
 const STACK: usize = 8 << 20;
@@ -371,7 +389,10 @@ pub unsafe extern "C" fn rr_device_close(device: *mut RRDevice) {
         let _ = with_room(|| {
             let mut link = device.link.lock().unwrap_or_else(|e| e.into_inner());
             link.stop = Stop(std::ptr::null());   // the caller's, and no longer there after this
-            if let Some(mut stream) = link.stream.take() { device.runtime.block_on(stream.stop()); }
+            device.runtime.block_on(async {
+                if let Some(mut stream) = link.stream.take() { stream.stop().await; }
+                hang_up(&mut link).await;
+            });
             Ok(())
         });
     }
@@ -2488,6 +2509,44 @@ async fn hear(pairing: &RRPairing, arrivals: &mut Arrivals, show: &(impl Fn(&str
 #[cfg(test)]
 mod tests {
     use super::{accept_pairing, listening, refused_stream, Mutex, Ordering, RRPairing, NOTED};
+
+    /// Two channels are dropped at the end, as the touch screen's and the keyboard's are. The device has to hear
+    /// that both are over before the tunnel goes.
+    #[tokio::test]
+    async fn the_end_of_the_tunnel_waits_for_what_was_dropped() {
+        use idevice::tcp::{adapter::Adapter, packets::{Ipv4Packet, ProtocolNumber, TcpFlags, TcpPacket}};
+        use tokio::io::{AsyncReadExt, AsyncWriteExt};
+        let (ours, theirs): (std::net::Ipv4Addr, std::net::Ipv4Addr) = ([10, 0, 0, 1].into(), [10, 0, 0, 2].into());
+        let (near, mut far) = tokio::io::duplex(1 << 20);
+        let device = tokio::spawn(async move {
+            let mut ended = Vec::new();
+            loop {
+                let mut packet = vec![0; 20];
+                if far.read_exact(&mut packet).await.is_err() { return ended; }
+                packet.resize(usize::from(u16::from_be_bytes([packet[2], packet[3]])), 0);
+                if far.read_exact(&mut packet[20..]).await.is_err() { return ended; }
+                let Ok(tcp) = TcpPacket::parse(&Ipv4Packet::parse(&packet).unwrap().payload) else { continue };
+                if tcp.flags.fin { ended.push(tcp.destination_port); }
+                if tcp.flags.syn {
+                    let yes = TcpPacket::create(theirs.into(), ours.into(), tcp.destination_port, tcp.source_port, 7,
+                        tcp.sequence_number.wrapping_add(1), TcpFlags { syn: true, ack: true, ..Default::default() }, 65000, &[], &[]);
+                    let yes = Ipv4Packet::create(theirs, ours, ProtocolNumber::Tcp, 64, &yes);
+                    if far.write_all(&yes).await.is_err() { return ended; }
+                }
+            }
+        });
+        let mut handle = Adapter::new(Box::new(near), ours.into(), theirs.into()).to_async_handle();
+        let (touch, keys) = (handle.connect(50001).await.unwrap(), handle.connect(50002).await.unwrap());
+        drop(touch);
+        drop(keys);
+        super::end(&mut handle).await;
+        let heard = tokio::time::timeout(std::time::Duration::from_secs(2), device).await.expect("the tunnel is over").unwrap();
+        assert_eq!(heard, [50001, 50002]);
+        // Once it is over, there is nothing to wait for.
+        let began = std::time::Instant::now();
+        super::end(&mut handle).await;
+        assert!(began.elapsed() < std::time::Duration::from_millis(500));
+    }
 
     #[test]
     fn two_home_presses_leave_buttons_released() {

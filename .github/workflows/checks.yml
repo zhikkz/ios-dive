@@ -62,6 +62,9 @@ jobs:
       - name: Copy for a free Apple account
         # Before the other one, which then only adds its extension.
         run: FLIGHT_FETCH_LOCKED=1 bash Tools/free-ipa.sh
+      - name: Skydive call over a VPN and a proxy
+        # The real WebRTC, which the step above has fetched.
+        run: bash Tests/Flight/Link.sh --vpn
       - name: Keep it for signing tools
         # Never from someone else's pull request.
         if: github.event_name == 'push'

@@ -83,6 +83,7 @@ enum FlightPort {
     }
 }
 @MainActor enum LocalRoute {static var waiting=false}
+enum LoopbackProbe {static func carriesAll()->Bool {false}}
 enum SessionNotices {static func requestIfNeeded()async{}}
 struct FlightScene {let valid:Bool;var pid:Int32?;var reason:String?}
 @MainActor class FlightDriver {

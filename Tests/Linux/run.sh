@@ -14,7 +14,7 @@ for name in Security CoreGraphics; do
 done
 wait
 export DIVE_LINUX_MODULES="$work/modules" PATH="$PWD/Tests/Linux:$PATH"
-if [[ $# == 0 ]]; then set -- Flight/policy Flight/Call Flight/Words Flight/Notices Flight/receipts Flight/Startup Flight/Agent MCP/server Route/run; fi
+if [[ $# == 0 ]]; then set -- Flight/policy Flight/Call Flight/Words Flight/Notices Flight/receipts Flight/Startup Flight/Agent Flight/Ways Flight/Ending MCP/server Route/run; fi
 for part in "$@"; do
     ( if bash "Tests/$part.sh" > "$work/$(basename "$part").log" 2>&1; then echo ok; else echo failed; fi > "$work/$(basename "$part").end" ) &
 done

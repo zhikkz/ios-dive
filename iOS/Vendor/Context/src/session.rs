@@ -1,3 +1,4 @@
+// Changed for iOS Dive. See NOTICE.
 //! A remoteAXService session: the handshake Xcode 27's Device Hub does, the trees the phone pushes after every
 //! change, and requests (one at a time).
 //!
@@ -1170,6 +1171,29 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
         self.close_within(Duration::from_secs(1)).await;
     }
 
+    /// Like [`Self::close_within`], but waits until the phone has hung up, which it does once it no longer keeps
+    /// accessibility on for this client. An error when that couldn't be said, false when no hang-up came
+    /// within `budget`.
+    pub async fn finish(&self, budget: Duration) -> Result<bool> {
+        if self.is_closed() || budget.is_zero() {
+            self.reader.abort();
+            return Err(AxError::Closed);
+        }
+        let no = archive::encode_scalar(Value::Boolean(false));
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+        let msg = dtx::invocation(id, "clientNeedsAccessibility:", vec![no], false);
+        let mut closed = self.closed.clone();
+        let mut said = Err(AxError::Closed);
+        let gone = tokio::time::timeout(budget, async {
+            said = send(&mut *self.writer.lock().await, &msg).await;
+            // The reader goes on meanwhile: the phone waits for its last messages to be acknowledged
+            said.is_ok() && closed.wait_for(|closed| *closed).await.is_ok()
+        })
+        .await;
+        self.reader.abort();
+        said.map(|()| gone.unwrap_or(false))
+    }
+
     /// Like [`Self::close`], clamping the final notification write to `budget` so callers operating under an absolute
     /// deadline never stall for a full second when tearing down a slow session.
     pub async fn close_within(&self, budget: Duration) {
@@ -1192,6 +1216,47 @@ impl<S: AsyncRead + AsyncWrite + Unpin + Send + 'static> Session<S> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A phone that keeps accessibility on until it is told otherwise, and then hangs up if `polite`
+    async fn helpful(polite: bool) -> (Session<tokio::io::DuplexStream>, tokio::task::JoinHandle<Vec<bool>>) {
+        let (ours, theirs) = tokio::io::duplex(1 << 20);
+        let phone = tokio::spawn(async move {
+            let (mut r, mut w) = tokio::io::split(theirs);
+            let mut told = Vec::new();
+            while let Ok(f) = dtx::read_frame(&mut r).await {
+                match f.selector().as_deref() {
+                    Some("deviceAPIVersion") => {
+                        let _ = send(&mut w, &dtx::reply(&f, Some(Value::Integer(7u64.into())))).await;
+                    }
+                    Some("clientNeedsAccessibility:") => {
+                        let wanted = f.first_arg().and_then(|v| v.as_int()) != Some(0);
+                        told.push(wanted);
+                        if !wanted && polite {
+                            break;
+                        }
+                    }
+                    _ => {}
+                }
+            }
+            told
+        });
+        (Session::connect(ours, Duration::from_secs(2)).await.unwrap(), phone)
+    }
+
+    #[tokio::test]
+    async fn the_end_switches_accessibility_off_and_waits_for_the_phone() {
+        let (s, phone) = helpful(true).await;
+        assert!(s.finish(Duration::from_secs(2)).await.unwrap());
+        assert_eq!(phone.await.unwrap(), [true, false]);
+        assert!(s.finish(Duration::from_secs(2)).await.is_err(), "nothing is said twice");
+        // One that stays on the line was still told, and doesn't hold anything up
+        let (s, phone) = helpful(false).await;
+        let began = Instant::now();
+        assert!(!s.finish(Duration::from_millis(120)).await.unwrap());
+        assert!(began.elapsed() < Duration::from_secs(1));
+        drop(s);
+        assert_eq!(phone.await.unwrap(), [true, false]);
+    }
 
     /// A phone that answers the handshake and then reads everything without answering, until `hang_up` fires
     async fn phone(hang_up: tokio::sync::oneshot::Receiver<()>) -> Session<tokio::io::DuplexStream> {

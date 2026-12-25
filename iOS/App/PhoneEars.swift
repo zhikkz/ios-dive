@@ -5,6 +5,9 @@ import Speech
 
 /// The recognizer that comes with iOS. What was said never leaves this iPhone.
 enum PhoneSpeech {
+    /// Models stay in memory between two turns of a call. After it, let go of them.
+    static func rest() async { await SpeechModels.endRetention() }
+
     enum Module: Sendable {
         case speech(SpeechTranscriber), dictation(DictationTranscriber)
         var parts: [any SpeechModule] {

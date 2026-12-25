@@ -12,7 +12,11 @@ typedef struct RRDevice RRDevice;
 // meanwhile. Return buffers use rr_string_free.
 // Only process identity is returned, never screen contents.
 FlightContext *flight_context_new(void);
-void flight_context_free(FlightContext *);
+// Drop a channel that stalled. The next lookup opens another.
+void flight_context_reset(FlightContext *);
+// With its device, iOS is also told to switch accessibility off again, for at
+// most that long. Null only hangs up, when another connection goes on reading.
+void flight_context_free(FlightContext *, RRDevice *, uint32_t timeout_ms);
 char *flight_context_read(FlightContext *, RRDevice *, uint32_t timeout_ms);
 
 // Which of the phone's own screens is lit, its size and how it is turned. Safe

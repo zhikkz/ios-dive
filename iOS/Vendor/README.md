@@ -9,6 +9,8 @@ These are local source forks. Each carries its own MIT license. iOS Dive builds 
 
 The RoamRun fork exposes a C interface for a live frame reader with a retained tunnel and independent touch input. iOS Dive uses the paired device services for input and local foreground checks. ScreenCaptureKit supplies live frames. The iphone-control fork isolates the HEVC reassembly code in a dependency-free crate. It orders RTP packets, reconstructs fragmented frames, preserves HEVC parameter sets, and requests recovery after loss. The surrounding daemon, accounts, installation scripts, automatic unlock, and web console are outside the CLI integration.
 
+`rr_device_close` ends every open channel on the tunnel before the tunnel itself. Upstream drops them together, and then the phone never hears that its touch screen was let go.
+
 Keep both LICENSE files and RoamRun/THIRD-PARTY-LICENSES.txt with builds. Cargo.lock pins the idevice fork. Build with the Rust version in RoamRun/RoamRunDevice/rust-toolchain.toml. Review upstream changes and run make extended when updating either dependency.
 
 <!-- Changed for iOS Dive. See NOTICE. -->

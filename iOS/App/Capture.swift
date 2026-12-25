@@ -425,7 +425,14 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
 
     /// Off the main thread, because iOS may take a moment to answer.
     private static func reclaim() {
-        Task.detached(priority: .userInitiated) { try? AVAudioSession.sharedInstance().setActive(true) }
+        guard audioOwner != nil else { return }
+        Task.detached(priority: .userInitiated) {
+            try? AVAudioSession.sharedInstance().setActive(true)
+            await MainActor.run {
+                // The call may have ended meanwhile, and nobody else lets go then.
+                if audioOwner == nil { try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation) }
+            }
+        }
     }
 
     private func observeInterruptions() {
@@ -468,11 +475,22 @@ private final class PhoneMedia: NSObject, SCStreamOutput, SCStreamDelegate, @unc
         let stream = capture
         capture = nil
         cleanup = Task { @MainActor [self] in
-            if let stream { try? await stream.stopCapture() }
+            if let stream { await Self.halt(stream) }
             if Self.audioOwner === self {
                 Self.audioOwner = nil
                 try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             }
+        }
+    }
+
+    /// A stream that iOS ended by itself may never answer. What comes after it,
+    /// such as giving the microphone back, has to happen all the same.
+    private static func halt(_ stream: SCStream) async {
+        await withCheckedContinuation { (done: CheckedContinuation<Void, Never>) in
+            var waiting: CheckedContinuation<Void, Never>? = done
+            func go() { waiting?.resume(); waiting = nil }
+            Task { @MainActor in try? await stream.stopCapture(); go() }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(3)); go() }
         }
     }
 

@@ -163,6 +163,11 @@
 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected." = "检查网络连接。如果你平时使用 VPN，请从“详细信息”打开指南，了解怎样让它保持连接。";
 "Couldn’t reach %@" = "无法连接 %@";
 "Check your internet connection and try again." = "检查网络连接，然后再试一次。";
+"Your own VPN stays on during a call. Check that web pages open through it, or choose another server in your VPN app." = "通话期间会继续使用你自己的 VPN。请确认通过它能打开网页，或在 VPN App 中换一个节点。";
+"Your VPN lets web pages through, but not the screen and voice of a call." = "你的 VPN 能打开网页，但没有放行通话的画面和声音。";
+"In your VPN app, turn on UDP forwarding, also for the server you use. In Shadowrocket: Settings → UDP, and the ⓘ next to the server." = "在 VPN App 中打开 UDP 转发，所用的节点也要打开。Shadowrocket：“设置 → UDP → 启用转发”，以及节点或订阅旁 ⓘ 中的“UDP转发”。";
+"Send everything through that server. In Shadowrocket: Global Routing → Proxy." = "让全部流量都走这个节点。Shadowrocket：首页的“全局路由”选择“代理”。";
+"Connect the VPN again and retry. If it still fails, choose another server. Not every server passes on calls." = "重新连接 VPN，然后再试一次。如果还是不行，请换一个节点，并不是每个节点都支持通话。";
 "If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead." = "如果你平时使用 VPN，它在这次通话中被本地 VPN 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。";
 "%@ needs attention" = "%@ 账户需要处理";
 "Your account has reached its Skydive limit." = "你的账户已达到 Skydive 的用量上限。";

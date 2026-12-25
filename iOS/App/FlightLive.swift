@@ -61,6 +61,8 @@ import AVFAudio
     private var connector:FlightConnector?
     private var ticket=UUID()
     private var driver:FlightDriver?
+    /// The one a call has just let go of, until it is really closed.
+    private var leaving:FlightDriver?
     private var tunnel:RecoveryTunnel?
     private var capture:PhoneCapture?
     private var session:(any PhoneCall)?
@@ -623,7 +625,7 @@ import AVFAudio
         if let problem=e as? FlightAssets.Problem {return problem.fault.traced("\(problem) · \(FlightAssets.source)")}
         if let glide=e as? GlideError {return glide.account ? .account(glide.message,at:brain.account) : .service(glide.message,by:brain.service)}
         let code=e as NSError
-        return .service(L("Couldn’t reach %@.",brain == .skydive ? "OpenAI" : brain.account),by:brain.service).traced("\(code.domain) \(code.code)")
+        return .service(L("Couldn’t reach %@.",brain == .skydive ? "OpenAI" : brain.account),by:brain.service,through:LoopbackProbe.carriesAll()).traced("\(code.domain) \(code.code)")
     }
     private func check(_ id:UUID)throws {
         try Task.checkCancellation()
@@ -665,6 +667,7 @@ import AVFAudio
                     await self.followFold(id,driver:control)
                     guard self.app.applicationState == .active else {throw CancellationError()}
                     path.mark("pre-service")
+                    path.fact("Internet",LoopbackProbe.carriesAll() ? "VPN":CallWay.systemProxy() == nil ? "direct":"proxy")
                     self.status=L("Keep iOS Dive open.")
                     self.audit("connecting")
                     try await service.connect(account:self.account,capture:screen,earlier:nil)
@@ -722,6 +725,9 @@ import AVFAudio
         service.reading={ [weak self] in self?.ticket==id ? self?.voice.reading:nil }
         service.onTrouble={ [weak self] note in
             if self?.ticket==id {self?.link?.mark("skydive-said",note:note)}
+        }
+        (service as? PhoneSession)?.onWay={ [weak self] note in
+            if self?.ticket==id {self?.link?.mark("call-way",note:note)}
         }
         service.perform={ [weak self] action in
             guard let self else {throw CancellationError()}
@@ -882,13 +888,14 @@ import AVFAudio
         guard opened.opening == .ready,
               ticket==id,!Task.isCancelled,let front=await replacement.current(budget:2000),
               front.valid,ticket==id,phase == .live,driver===old,!Task.isCancelled else {
-            await replacement.close()
+            // The call may be over by now, and then nobody reads on.
+            await replacement.close(handingOver:driver===old)
             return nil
         }
         retiredReads.merge(old.readFailures,uniquingKeysWith:+)
         driver=replacement
         Task {await replacement.prepare()}
-        await old.close()
+        await old.close(handingOver:true)
         return front
     }
     /// Nobody has asked for anything lately. Until then the local route, which
@@ -982,6 +989,15 @@ import AVFAudio
         return true
     }
     func stop(){follow=nil;tries=9;finish(nil,code:"stopped")}
+    /// iOS is ending the app, for example because its owner swiped it away. No
+    /// task runs any more, so let go of the phone right here.
+    func ending(){
+        let last=driver ?? leaving
+        guard let last else {return}
+        driver=nil;leaving=nil;ticket=UUID()
+        session?.close()
+        last.leave(within:2.5)
+    }
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
         if !checking {
@@ -1006,7 +1022,7 @@ import AVFAudio
         ask=nil;desk.withdraw()
         oldDriver?.stop()
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)
-        driver=nil;tunnel=nil;capture=nil;connector=nil
+        driver=nil;tunnel=nil;capture=nil;connector=nil;leaving=oldDriver
         call?.cancel();monitor?.cancel();watchdog?.cancel()
         call=nil;monitor=nil;watchdog=nil
         audit(code)
@@ -1014,9 +1030,14 @@ import AVFAudio
         screen?.onReady=nil;screen?.onEnd=nil
         let grace=app.beginBackgroundTask(withName:"Close local control")
         Task { @MainActor in
+            // Side by side, so a screen that is slow to stop doesn't keep iOS
+            // Dive's hands on the phone.
+            async let hands:Void? = oldDriver?.close()
             await screen?.stop()
-            await oldDriver?.close()
+            _=await hands
+            if leaving===oldDriver {leaving=nil}
             let off=await route?.close() ?? true
+            await PhoneSpeech.rest()
             path?.mark(off ? "closed":"vpn-check")
             var problem=off ? reason : .vpnStop
             if !off {audit("vpn-check")}

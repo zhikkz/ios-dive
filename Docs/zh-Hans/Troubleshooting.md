@@ -56,6 +56,20 @@ iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的
 
 这些设置来自各个 App 的文档，或其他在设备上运行的工具。我们没有测试过每一个 App。其他 VPN，包括 Tailscale 和大多数商业 VPN，都不提供这项功能。普通版会在通话期间取代它们，用免费 Apple 账户签名的版本则无法和它们一起使用。
 
+<a id="call-blocked"></a>
+
+### 能打开网页，但 Skydive 通话连不上
+
+登录只用到网页请求。屏幕和你的声音走的是另一条路：在 [OpenAI 自己的示例](https://github.com/openai/openai-openapi)里是 UDP 3478 端口或 TCP 443 端口。很多 VPN App 要另外打开开关才会转发 UDP。这时会显示 [MD-73](#md-73)。
+
+iOS Dive 会先让通话走你的 VPN；如果 VPN App 设置了代理，也会走那个代理。7 秒没有回应，就改为尝试所有网络。如果都不行：
+
+1. **打开 UDP。** Shadowrocket：“设置 → UDP → 启用转发”，再打开订阅或节点旁 ⓘ 里的“UDP转发”（[社区手册](https://github.com/LOWERTOP/Shadowrocket)）。节点本身也要支持 UDP。
+2. **让全部流量都走这个节点。** Shadowrocket：首页的“全局路由”选择“代理”。选择“配置”时由规则决定。通话连接的是一个没有域名的地址，所以 openai.com 之类的域名规则管不到它，它可能会直接连出去。
+3. **换一个节点。** 并不是每个节点都支持通话。
+
+自己的模型和 MCP 模式只需要网页请求，不受这个影响。
+
 ### Shadowrocket 2.2.94
 
 有人反映，2.2.94 中已经没有 Include Route（包含路由）开关。配置中的 TUN Included Routes 不能代替它。[还有人发现](https://github.com/nikiz24/shadowrocket-sidestore-rules)，无论如何都需要那个开关，而且如果列表中只有 `10.7.0.1/32`，就会缺少通往互联网的路由。如果你加过这一项，请将它移除。
@@ -79,9 +93,19 @@ iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的
 | `Screens` | 在有两块屏幕的手机上：有几块屏幕、哪一块亮着、它的尺寸和方向 |
 | `Shared picture` | 在有两块屏幕的手机上：iOS 给出的共享内容尺寸、最新的一帧，以及 iOS Dive 使用的部分。只有尺寸和方向。`SCStream` 后面带的数字是 iOS 自己的代码，说明共享为什么结束 |
 | `Call` | 通话持续了多久，以及轻点、切换 App 和 Skydive 出错的次数 |
+| `Internet` | 上网是全部经过 VPN（`VPN`）、经过代理（`proxy`），还是直连（`direct`） |
+| `call-way · way vpn · offered udp 3478, tcp 443 · vpn udp 3478 0/9, vpn tcp 443 3/3 used` | Skydive 通话是怎样连上的：可以使用的网络、OpenAI 提供的端口，然后是每条连接上收到的回应数和发出的请求数。都没连上时，`原因` 一行会写出同样的内容 |
 | `skydive-said · limit_exceeded backlog` | Skydive 报告了一个错误。第一个词是它自己对这个错误的叫法，第二个词是 iOS Dive 对它的判断 |
 
 你可以[新建一个 issue](https://github.com/zhikkz/ios-dive/issues/new)来发送报告。请说明你当时在做什么，以及重启有没有帮助。
+
+<a id="stutter"></a>
+
+## 通话结束后，主屏幕滑动掉帧
+
+通话期间，iOS Dive 会向 iOS 询问当前是哪个 App 在前台。为此，iOS 会在所有 App 中打开无障碍支持，这会影响流畅度。通话结束时，以及你把 App 划掉时，iOS Dive 会让 iOS 关掉它。2026 年 12 月 25 日之前的版本只是断开连接，这可能不够。
+
+如果是用旧版本通话之后出现掉帧，请重启一次 iPhone。如果用新版本还会出现，请复制那次通话的报告并发送给我们。
 
 <a id="debug-text"></a>
 
@@ -564,6 +588,7 @@ iOS Dive 无法与 OpenAI 开始或保持通话。App 会显示原因。
 
 1. 检查网络连接，然后再试一次。
 2. 如果你平时使用 VPN，它在这次通话中被本地 VPN 取代了。请从“详细信息”打开指南，了解怎样共用一个 VPN。
+3. 如果你自己的 VPN 一直连接着，网页也能打开，那么它多半没有放行画面和声音。请看[能打开网页，但 Skydive 通话连不上](#call-blocked)。
 
 这种接入方式不是官方提供的，所以 OpenAI 随时可能更改它。账户被拒绝时会显示 [MD-76](#md-76)。
 

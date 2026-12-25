@@ -21,6 +21,8 @@ struct Way {
 struct State {
     way: Option<Way>,
     ax: Option<Ax>,
+    /// A channel was opened, so iOS switched accessibility on for it.
+    asked: bool,
 }
 pub struct FlightContext(Mutex<State>);
 
@@ -40,6 +42,7 @@ async fn read(state:&mut State,budget:Duration)->Status<String> {
             Some(ax)=>ax,
             None=>{
                 let stream:Box<dyn ReadWrite>=Box::new(way.handle.connect(way.port).await.map_err(|_|"ax-connect")?);
+                state.asked=true;
                 Ax::connect(stream,budget).await.map_err(|_|"ax-handshake")?
             }
         };
@@ -53,6 +56,23 @@ async fn read(state:&mut State,budget:Duration)->Status<String> {
     if pid<=0 {return Err("invalid-pid")}
     if way.stop.raised() {return Err("stopped")}
     Ok(format!(r#"{{"ok":true,"pid":{pid}}}"#))
+}
+/// While somebody reads the front app, iOS keeps accessibility on in every
+/// app, and that work makes even the Home Screen stutter. Hanging up doesn't
+/// surely switch it off, so say it and wait until iOS has taken it in. A
+/// channel that broke can't say it any more. Then a new one does.
+async fn quiet(state:&mut State,budget:Duration) {
+    let end=Instant::now()+budget;
+    let left=||end.saturating_duration_since(Instant::now());
+    if let Some(ax)=state.ax.take().filter(|ax|!ax.is_closed()) {
+        if ax.finish(left().min(Duration::from_millis(700))).await.is_ok() {return}
+    }
+    let Some(way)=state.way.as_mut() else {return};
+    let _=tokio::time::timeout(left(),async {
+        let stream:Box<dyn ReadWrite>=Box::new(way.handle.connect(way.port).await.ok()?);
+        let ax=Ax::connect(stream,left()).await.ok()?;
+        ax.finish(left()).await.ok()
+    }).await;
 }
 fn error(reason:&str)->*mut c_char {
     c_string(format!(r#"{{"ok":false,"reason":{}}}"#,quoted(reason)))
@@ -78,11 +98,33 @@ unsafe fn fetch(ctx:*mut FlightContext,dev:*mut RRDevice,timeout_ms:u32)->*mut c
 }
 #[no_mangle]
 pub extern "C" fn flight_context_new()->*mut FlightContext {Box::into_raw(Box::new(FlightContext(Mutex::default())))}
+/// Drops a channel that stalled, and asks the device anew where to open one.
 /// # Safety
-/// Single owner, called only once, before disposing of the paired device.
+/// The context is live and no lookup is under way.
 #[no_mangle]
-pub unsafe extern "C" fn flight_context_free(ctx:*mut FlightContext){
-    if !ctx.is_null(){drop(unsafe{Box::from_raw(ctx)});}
+pub unsafe extern "C" fn flight_context_reset(ctx:*mut FlightContext){
+    let Some(ctx)=(unsafe{ctx.as_ref()}) else {return};
+    let mut state=ctx.0.lock().unwrap_or_else(|e|e.into_inner());
+    state.ax=None;
+    state.way=None;
+}
+/// # Safety
+/// Single owner, called only once, before disposing of the paired device. That
+/// is the device it read, or null to only hang up, when another connection
+/// goes on reading. Raising the stop flag before is fine.
+#[no_mangle]
+pub unsafe extern "C" fn flight_context_free(ctx:*mut FlightContext,dev:*mut RRDevice,ms:u32){
+    if ctx.is_null() {return}
+    let ctx=unsafe{Box::from_raw(ctx)};
+    let Some(device)=(unsafe{dev.as_ref()}) else {return};
+    let mut state=ctx.0.into_inner().unwrap_or_else(|e|e.into_inner());
+    let key=std::ptr::from_ref(device) as usize;
+    if !state.asked || state.way.as_ref().is_some_and(|way|way.device!=key) {return}
+    let _=with_room(|| {
+        if state.way.is_none() {state.way=way(&device.link.lock().unwrap_or_else(|e|e.into_inner()),key).ok();}
+        device.runtime.block_on(quiet(&mut state,Duration::from_millis(u64::from(ms.min(3000)))));
+        Ok(())
+    });
 }
 /// # Safety
 /// Both handles are live and for the same connection. One read at a time.

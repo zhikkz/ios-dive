@@ -127,22 +127,34 @@ final class FlightDriver:@unchecked Sendable {
             return status
         }
     }
-    func close()async {
+    /// Ends the link. iOS is told to switch accessibility off again, unless a
+    /// driver that takes over still needs it.
+    func close(handingOver:Bool=false)async {
         stop()
         await run(on:labels) {}
-        await run(on:looks) { [self] in
-            if let context {flight_context_free(context);self.context=nil}
-        }
+        await run(on:looks) { [self] in hangUp(telling:!handingOver)}
         await serial { [self] in link.close()}
+    }
+    /// The same while iOS ends the app. It gives a few seconds and no other
+    /// thread to wait on.
+    func leave(within limit:Double) {
+        stop()
+        let done=DispatchSemaphore(value:0)
+        looks.async { [self] in
+            hangUp(telling:true)
+            labels.async { [self] in work.async { [self] in link.close();done.signal()}}
+        }
+        _=done.wait(timeout:.now()+limit)
+    }
+    private func hangUp(telling:Bool) {
+        guard let context else {return}
+        self.context=nil
+        flight_context_free(context,telling ? link.device:nil,1500)
     }
     // Fixed category counters only, never screen content or app identities.
     private let statsLock=NSLock()
     private var failures=[String:Int]()
     var readFailures:[String:Int] {statsLock.withLock{failures}}
-    private func resetReader() {
-        if let context {flight_context_free(context)}
-        context=flight_context_new()
-    }
     private func read(_ timeout:UInt32)->FlightScene? {
         guard !stopped,let context,let d=link.device else {return nil}
         guard let raw=flight_context_read(context,d,timeout) else {return nil}
@@ -166,8 +178,8 @@ final class FlightDriver:@unchecked Sendable {
     /// Drop a stalled read channel, retaining the paired connection and HID.
     func reopenContext() async -> FlightScene? {
         await run(on:looks) { [self] in
-            guard !stopped,context != nil else {return nil}
-            resetReader()
+            guard !stopped,let context else {return nil}
+            flight_context_reset(context)
             return read(1800)
         }
     }

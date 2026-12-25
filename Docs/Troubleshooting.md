@@ -46,6 +46,18 @@ If your VPN app can return `10.7.0.1` to this iPhone, iOS Dive notices, uses it 
 
 These settings come from each app’s documentation or from other on-device tools. We haven’t tested every app. Other VPNs, including Tailscale and most commercial ones, don’t offer this. The normal copy replaces them during a session, and the copy for a free Apple account can’t work with them.
 
+### Web pages open, but a Skydive call doesn’t
+
+Signing in only needs web requests. The screen and your voice take another way: in [OpenAI’s own example](https://github.com/openai/openai-openapi), UDP port 3478 or TCP port 443. Many VPN apps pass on UDP only when they are told to. This shows as [MD-73](#md-73).
+
+iOS Dive first sends the call through your VPN, and through the proxy your VPN app sets, if there is one. After 7 seconds without an answer it tries every network. If neither works:
+
+1. **Turn on UDP.** In Shadowrocket: Settings → UDP → 启用转发 (forwarding), and UDP转发 behind the ⓘ next to your subscription or server ([community manual](https://github.com/LOWERTOP/Shadowrocket)). The server has to support it too.
+2. **Send everything through that server.** In Shadowrocket: 全局路由 (Global Routing) → 代理 (Proxy). With 配置 (Config), rules decide. A call goes to an address without a name, so a rule for openai.com doesn’t catch it, and it may go out directly.
+3. **Choose another server.** Not every one passes on calls.
+
+Your own model and MCP mode only need web requests, so they work without any of this.
+
 ### Shadowrocket 2.2.94
 
 People report that the Include Route switch is gone in 2.2.94. TUN Included Routes in a configuration doesn’t replace it. [Others found](https://github.com/nikiz24/shadowrocket-sidestore-rules) that the switch is needed either way, and that a list with only `10.7.0.1/32` leaves out the route to the internet. Remove it if you added it.
@@ -67,9 +79,17 @@ A report has fixed words and numbers only. It never contains names, addresses, a
 | `Screens` | On a phone with two screens: how many, which is lit, its size and how it is turned |
 | `Shared picture` | On a phone with two screens: the size iOS gave for the shared content, the newest frame and the part iOS Dive used. Sizes and turns only. `SCStream` with a number is iOS’s own code for why sharing ended |
 | `Call` | How long the call ran, with counts of taps, app switches and errors from Skydive |
+| `Internet` | Whether everything goes online through a VPN, through a proxy or directly |
+| `call-way · way vpn · offered udp 3478, tcp 443 · vpn udp 3478 0/9, vpn tcp 443 3/3 used` | How a Skydive call got through: the networks it could use, what OpenAI offered, then the answers and requests on each connection. `Cause` says the same when none worked |
 | `skydive-said · limit_exceeded backlog` | Skydive reported an error. The first word is its own name for it, the second is what iOS Dive made of it |
 
 Send it with [a new issue](https://github.com/zhikkz/ios-dive/issues/new). Say what you were doing and whether a restart helped.
+
+## The Home Screen stutters after a call
+
+During a call iOS Dive asks iOS which app is in front. For that, iOS switches accessibility support on in every app, which costs some smoothness. iOS Dive tells iOS to switch it off when the call ends, and also when you swipe the app away. Before December 25, 2026 it only hung up, which may not have been enough.
+
+If it stutters after a call with an older version, restart your iPhone once. If it still happens with this one, copy the report of that call and send it.
 
 ## Text about debugging or automation on the screen
 
@@ -538,6 +558,7 @@ iOS Dive couldn’t start or keep a session with OpenAI. The app shows the reaso
 
 1. Check your internet connection and try again.
 2. If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead.
+3. If your own VPN stays on and web pages open, it probably doesn’t pass on the screen and voice. See [Web pages open, but a Skydive call doesn’t](#web-pages-open-but-a-skydive-call-doesnt).
 
 The integration is unofficial, so OpenAI can change it at any time. A declined account is [MD-76](#md-76).
 

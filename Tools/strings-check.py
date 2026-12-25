@@ -66,7 +66,8 @@ def main():
         source = re.sub(r"^\s*//.*$", "", source, flags=re.M)
         everything += plain(source)
         # A looked-up text can sit inside another one, which hides it from the first.
-        for found in [*SEEN.finditer(source), *re.finditer(r"\bL\(" + STRING, source)]:
+        listed = [step for steps in re.findall(r"\bsteps(?:: | = )\[(.*?)\]", source, flags=re.S) for step in re.finditer(STRING, steps)]
+        for found in [*SEEN.finditer(source), *re.finditer(r"\bL\(" + STRING, source), *listed]:
             text = plain(found[1])
             # What is put together at run time looks up its parts by itself.
             if "\\(" in text or not re.search(r"[A-Za-z]{2}", text) or text in SAME["same"] or name in SAME["files"]:

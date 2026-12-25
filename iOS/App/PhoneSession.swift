@@ -69,6 +69,7 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     let input = SoloAudio()
     private var peer:RTCPeerConnection?
     private var factory:RTCPeerConnectionFactory?
+    private var relay:CallRelay?
     private var channel:RTCDataChannel?
     private var mic:RTCAudioTrack?
     private var video:RTCVideoTrack?
@@ -88,6 +89,8 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
     private(set) var errors=0
     private var trouble:(what:ServiceTrouble,at:Double)?
     var onTrouble:((String)->Void)?
+    /// How the call got through, or what was in the way.
+    var onWay:((String)->Void)?
     private var outbox=[[String:Any]]()
     private var heldSince=0.0
     private var postedAt=0.0
@@ -149,14 +152,15 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         let sdp: String
     }
 
-    private func offer() async throws -> Offer {
+    private func offer(_ way:CallWay,relayed:Bool) async throws -> Offer {
         _ = Self.ssl
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
-        let audio = input
-        let factory = RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
-                                             decoderFactory: RTCDefaultVideoDecoderFactory(), audioDevice: audio)
+        // The microphone belongs to one factory, so every way shares it.
+        let factory = self.factory ?? RTCPeerConnectionFactory(encoderFactory: RTCDefaultVideoEncoderFactory(),
+                                             decoderFactory: RTCDefaultVideoDecoderFactory(), audioDevice: input)
         self.factory = factory
+        factory.setOptions(way.options(relayed: relayed))
         let constraints = RTCMediaConstraints(mandatoryConstraints: nil, optionalConstraints: nil)
         guard let pc = factory.peerConnection(with: config, constraints: constraints, delegate: nil)
         else { throw GlideError("WebRTC couldn’t start.") }
@@ -206,6 +210,11 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         pulse=nil
         beat?.finish()
         beat=nil
+        hangUp()
+        factory=nil
+    }
+    /// Lets go of one attempt. The next one may use the same microphone.
+    private func hangUp() {
         mic?.isEnabled=false
         video?.isEnabled=false
         events?.finish()
@@ -217,27 +226,57 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         video=nil
         events=nil
         channel=nil
-        factory=nil
+        relay?.close()
+        relay=nil
+    }
+
+    /// One attempt over the networks of `way`. Without an open channel at the
+    /// end, it got nowhere. Signing in and refusals throw, whatever the network.
+    private func dial(_ way:CallWay,proxy:CallWay.Door?,last:Bool,answer:(String) async throws->String) async throws -> (Offer,String) {
+        let proxy=way == .open ? nil:proxy
+        let local=try await offer(way,relayed:proxy != nil)
+        let theirs=try await answer(local.sdp)
+        try Task.checkCancellation()
+        var sdp=theirs
+        if let proxy,let door=CallWay.door(in:theirs),let relay=CallRelay(to:door,through:proxy) {
+            self.relay=relay
+            sdp=CallWay.answer(theirs,relay:relay.port,at:CallWay.addresses(in:local.sdp),alone:way == .proxy) ?? theirs
+        }
+        try await local.peer.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:sdp))
+        let began=now
+        while local.channel.readyState == .connecting {
+            let linked=[.connected,.completed].contains(local.peer.iceConnectionState)
+            guard now-began<CallWay.patience(linked:linked,last:last) else {break}
+            try await Task.sleep(for:.milliseconds(25))
+        }
+        try Task.checkCancellation()
+        return (local,await way.note(local.peer,answer:theirs,relay:relay))
     }
 
     /// Another call for the same owner can't fix a used-up or refused account.
     var mayRejoin:Bool {![ServiceTrouble.Kind.usage,.access,.setup].contains(trouble?.what.kind ?? .other)}
 
     func connect(account:GlideAccount, capture:PhoneCapture, earlier:String?=nil) async throws {
-        let local = try await offer()
-        let pc=local.peer
         let w=Int(capture.size.width)/2*2, h=Int(capture.size.height)/2*2
         guard w>0, h>w || (h>0 && capture.pose?.folds == true) else {throw GlideError("Keep your iPhone upright.")}
         cursor=PilotCursor(width:w,height:h)
-        let sdp=try await account.answer(local.sdp,width:w,height:h,folds:capture.pose?.folds == true,earlier:earlier)
-        try Task.checkCancellation()
-        try await pc.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:sdp))
-        for _ in 0..<600 where local.channel.readyState != .open {
-            guard local.channel.readyState != .closed else {break}
-            try await Task.sleep(for:.milliseconds(25))
+        let proxy=CallWay.systemProxy(), tunnel=LoopbackProbe.carriesAll()
+        let ways=CallWay.order(vpn:tunnel,proxy:proxy != nil,worked:CallWay.worked)
+        var reached:Offer?, notes=[String]()
+        for (index,way) in ways.enumerated() where reached==nil {
+            try Task.checkCancellation()
+            hangUp()
+            let (local,note)=try await dial(way,proxy:proxy,last:index==ways.count-1) {
+                try await account.answer($0,width:w,height:h,folds:capture.pose?.folds == true,earlier:earlier)
+            }
+            notes.append(note)
+            if local.channel.readyState == .open {reached=local;CallWay.worked=way}
         }
-        try Task.checkCancellation()
-        guard local.channel.readyState == .open else {throw GlideError("Skydive couldn’t connect. Check your connection and try again.")}
+        guard let local=reached else {
+            throw FlightFault.unreached(through:tunnel || proxy != nil).traced(notes.joined(separator:" | "))
+        }
+        notes.forEach {onWay?($0)}
+        let pc=local.peer
         let params=local.screen.sender.parameters
         params.degradationPreference=NSNumber(value:RTCDegradationPreference.maintainResolution.rawValue)
         // WebRTC starts at 0.3 Mbps and stays near 2, so a new screen took up

@@ -25,6 +25,9 @@ import SwiftUI
                     check.stop()
                     live.locked()
                 }
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willTerminateNotification)) {
+                    _ in live.ending()
+                }
         }
     }
 }

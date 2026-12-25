@@ -228,10 +228,21 @@ extension FlightFault {
         message: "The screen or microphone stopped coming in.",
         steps: ["Start again, turn on Microphone and choose Share Entire Screen.",
                 "Check your internet connection. If you normally use a VPN, open the guide from Details to keep it connected."])
-    static func service(_ message: String, by name: String = "Skydive") -> Self {
+    /// `vpn` is the owner's own, which stays on and takes everything online.
+    static func service(_ message: String, by name: String = "Skydive", through vpn: Bool = false) -> Self {
         Self(code: 73, title: L("Couldn’t reach %@", name), message: message,
-             steps: ["Check your internet connection and try again.",
-                     "If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead."])
+             steps: ["Check your internet connection and try again.", vpn
+                     ? "Your own VPN stays on during a call. Check that web pages open through it, or choose another server in your VPN app."
+                     : "If you normally use a VPN, the local VPN replaced it for this call. Open the guide from Details to share one VPN instead."])
+    }
+    /// Signing in worked. Then the network let neither screen nor voice through.
+    static func unreached(through vpn: Bool) -> Self {
+        guard vpn else { return service("Skydive couldn’t connect. Check your connection and try again.") }
+        return Self(code: 73, title: L("Couldn’t reach %@", "Skydive"),
+            message: "Your VPN lets web pages through, but not the screen and voice of a call.",
+            steps: ["In your VPN app, turn on UDP forwarding, also for the server you use. In Shadowrocket: Settings → UDP, and the ⓘ next to the server.",
+                    "Send everything through that server. In Shadowrocket: Global Routing → Proxy.",
+                    "Connect the VPN again and retry. If it still fails, choose another server. Not every server passes on calls."])
     }
     static func account(_ message: String, at name: String = "ChatGPT") -> Self {
         Self(code: 74, title: L("%@ needs attention", name), message: message, fix: .signIn)
@@ -314,7 +325,7 @@ extension FlightFault {
         .cellular, .notFound, .occupied, .pairingRejected, .identity, .verification, .tunnel, .services, .locked, .internalProblem,
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,
-        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .account("Expired."),
+        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .service("Unavailable.", through: true), .unreached(through: true), .account("Expired."),
         .refused(ServiceTrouble([:])), .refused(ServiceTrouble([:], status: 403)),
         .silent("192.168.1.20", near: true), .declined(by: "192.168.1.20", status: 404, words: ""), .deaf]
 }

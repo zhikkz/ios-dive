@@ -141,6 +141,22 @@ enum LoopbackProbe {
     static func hasTunnel() -> Bool { tunnels().contains(where: isTunnel) }
     static func isTunnel(_ address: [UInt8]) -> Bool { address.count == 4 && Array(address.prefix(3)) != [192, 0, 0] }
 
+    /// Whether a VPN takes everything on this iPhone to the internet, not just
+    /// 10.7.0.1 back here. iOS picks the address it would send from. Nothing is sent.
+    static func carriesAll() -> Bool {
+        let fd = socket(AF_INET, SOCK_DGRAM, 0)
+        guard fd >= 0 else { return false }
+        defer { close(fd) }
+        var there = sockaddr_in(), here = sockaddr_in(), size = socklen_t(MemoryLayout<sockaddr_in>.size)
+        there.sin_len = UInt8(size)
+        there.sin_family = sa_family_t(AF_INET)
+        there.sin_port = UInt16(443).bigEndian
+        guard inet_pton(AF_INET, "1.1.1.1", &there.sin_addr) == 1, name(&there, { connect(fd, $0, size) }) == 0,
+              name(&here, { getsockname(fd, $0, &size) }) == 0 else { return false }
+        let source = withUnsafeBytes(of: &here.sin_addr) { Array($0) }
+        return isTunnel(source) && tunnels().contains(source)
+    }
+
     private static func tunnels() -> [[UInt8]] {
         var head: UnsafeMutablePointer<ifaddrs>?
         guard getifaddrs(&head) == 0, let first = head else { return [] }

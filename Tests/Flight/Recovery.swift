@@ -35,7 +35,7 @@ class Feed {
     func current(budget:Int=650)async->FlightScene?{failed ? nil:FlightScene(ok:true,pid:42)}
     func reopenContext()async->FlightScene? {resets+=1;return nil}
     func open(_ data:Data,port:UInt16)async->FlightAttempt {.at(.done,.none,port:port)}
-    func close()async{closed=true}
+    func close(handingOver:Bool=false)async{closed=true}
 }
 @main @MainActor final class Trial {
     let ticket=UUID(),app=FakeApp()
