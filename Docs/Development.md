@@ -33,7 +33,7 @@ Chinese follows Apple's own wording: 轻点, 设置, 通话, 配对, 你.
 
 ## Changing the loop
 
-`RouterCall` is the loop for an own mix. What a short phrase means is in `SpeechCue.swift`, which has no state and is easy to extend. Add a phrase together with one that must not match, in `Tests/Flight/Cues.swift` or `Moves.swift`. Anything with timing belongs in `Tests/Flight/Call.swift`, which runs the real class against a made-up model, recognizer and phone. See [Smoothness](Smoothness.md).
+`RouterCall` is the loop for the owner's own models. What a short phrase means is in `SpeechCue.swift`, which has no state and is easy to extend. Add a phrase together with one that must not match, in `Tests/Flight/Cues.swift` or `Moves.swift`. Anything with timing belongs in `Tests/Flight/Call.swift`, which runs the real class against a made-up model, recognizer and phone. See [Smoothness](Smoothness.md).
 
 ## Changing the MCP mode
 

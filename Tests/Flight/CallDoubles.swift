@@ -27,17 +27,15 @@ struct ScreenPose { var folds = false }
 final class GlideAccount {}
 enum GlideError: Error { case account(String) }
 enum SpeechChoice { nonisolated(unsafe) static var aloud = false }
-enum RouterVault {
+enum OwnVault {
     /// Each call reads its own, so many can run side by side.
     nonisolated(unsafe) static var next = ""
-    static func read() -> String? { next }
+    static func read(_ server: OwnServer) -> String? { next }
 }
-
-enum OwnVault { static func read(_ server: OwnServer) -> String? { RouterVault.next } }
 /// Hears what the scene says, like the recognizer of the phone after SpeechTurn.
 final class PhoneEars: Listener, @unchecked Sendable {
     let mayRetry = true, refused = false
-    private let name = RouterVault.next
+    private let name = OwnVault.next
     init(language: String?, loud: @escaping @Sendable () -> Double) {}
     func open() async throws {}
     func send(_ sound: Data) {}
@@ -60,7 +58,9 @@ final class PhoneEars: Listener, @unchecked Sendable {
     var heard = [String](), listeners = [CheckedContinuation<String, Error>]()
     var addresses = [String](), refuses: (String) -> Bool = { _ in false }
     /// Other requests, and whether nobody is at that address.
-    var others = [URLRequest](), away = false
+    var others = [URLRequest](), away = false, turnsAway = false
+    /// What a speech model writes down for a sentence. Nil when it fails, and `writing` is how long it takes.
+    var writes: (URLRequest) -> String? = { _ in nil }, writing = 0.03
     /// `raw` is one event as a server sends it, and `drop` breaks the connection after what came before.
     enum Reply { case say(String), step(String, String), fail(Int), refuse(Int, String), hang, offline, raw(String), drop }
     static func words(_ name: String) async throws -> HeardWords {
@@ -149,7 +149,12 @@ final class URLSession: @unchecked Sendable {
             Desk.all[request.key]?.others.append(request)
             if Desk.all[request.key]?.away == true { throw URLError(.cannotConnectToHost) }
         }
-        return (Data(), HTTPURLResponse(200))
+        let status = await MainActor.run { Desk.all[request.key]?.turnsAway == true ? 401 : 200 }
+        guard request.url.path.hasSuffix("/audio/transcriptions") else { return (Data(), HTTPURLResponse(status)) }
+        let (text, takes) = await MainActor.run { (Desk.all[request.key]?.writes(request), Desk.all[request.key]?.writing ?? 0) }
+        try await Task.sleep(for: .seconds(takes))
+        guard let text else { return (Data(#"{"error":{"message":"no such model"}}"#.utf8), HTTPURLResponse(404)) }
+        return (try! JSONSerialization.data(withJSONObject: ["text": text]), HTTPURLResponse(200))
     }
     func data(from url: URL) async throws -> (Data, URLResponse) { (Data(), HTTPURLResponse(200)) }
     func bytes(for request: URLRequest, delegate: URLSessionTaskDelegate?) async throws -> (AsyncBytes, URLResponse) {

@@ -1,16 +1,14 @@
 // Changed for iOS Dive. See NOTICE.
 import SwiftUI
 
-/// Any model by name, and the settings sent with it. Everything left alone
-/// stays the way we tested it.
+/// The settings sent with a request. Everything left alone stays the way we
+/// tested it.
 struct AdvancedPage: View {
     @Binding var setup: RouterSetup
     @State private var language: LocalizedStringKey?
 
     var body: some View {
         ChoicePage(title: "Advanced") {
-            // With an own address, the test is next to it.
-            if setup.server == nil { OwnModel(setup: $setup) }
             FlightSection(title: "Settings", inset: 18) {
                 Option(title: "Thinking", choice: $setup.tuning.thinking, choices: [(.off, "Off")] + [
                     (.minimal, "Minimal"), (.low, "Low"), (.medium, "Medium"), (.high, "High")])
@@ -40,16 +38,16 @@ struct AdvancedPage: View {
         }
         .scrollDismissesKeyboard(.interactively)
         .onChange(of: setup.language) { _, next in
-            guard setup.server != nil else { return }
+            guard !setup.streams else { return }
             language = "iOS is getting this language…"
             Task {
                 do { try await PhoneSpeech.ready(next); language = nil } catch { language = "iOS couldn’t get this language. Check your connection and pick it again." }
             }
         }
     }
-    /// This iPhone needs a download for a language, OpenRouter doesn't.
+    /// This iPhone needs a download for a language, a live speech model doesn't.
     private var listening: LocalizedStringKey {
-        setup.server == nil ? "Choose one if short words are often misheard. Automatic also understands two languages at once."
+        setup.streams ? "Choose one if short words are often misheard. Automatic also understands two languages at once."
             : language ?? "Automatic is the language of your iPhone."
     }
     private var trouble: LocalizedStringKey? {
@@ -63,89 +61,6 @@ private extension Optional where Wrapped == String {
     var words: String {
         get { self ?? "" }
         set { self = newValue.isEmpty ? nil : newValue }
-    }
-}
-
-private struct OwnModel: View {
-    @Binding var setup: RouterSetup
-    @State private var name = ""
-    @State private var state = Note.none
-    @State private var work: Task<Void, Never>?
-    @FocusState private var writing: Bool
-    private enum Note: Equatable { case none, looking, testing, unknown, said(LocalizedStringKey, good: Bool) }
-    private var typed: String { name.trimmingCharacters(in: .whitespacesAndNewlines) }
-    private var fresh: Bool { !typed.isEmpty && typed != setup.hands.id }
-
-    var body: some View {
-        FlightSection(title: "Model", footer: "It has to see pictures and use tools.", inset: 18) {
-            HStack(spacing: 10) {
-                TextField("maker/model", text: $name).font(.body.monospaced()).focused($writing)
-                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL).submitLabel(.done)
-                    .onSubmit { if fresh { look() } }
-                    .accessibilityLabel("Model name").accessibilityIdentifier("ai.model")
-                if fresh {
-                    Button("Use", action: look).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.action)
-                        .disabled(state == .looking).accessibilityIdentifier("ai.model.use")
-                }
-            }
-            .padding(.horizontal, 18).frame(minHeight: 58)
-            HStack(spacing: 10) {
-                note.font(.subheadline).fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
-                if state == .looking || state == .testing { ProgressView() }
-                else if state == .unknown { action("Use anyway") { take(.named(typed)) } }
-                else if !fresh { action("Test", test).accessibilityIdentifier("ai.model.test") }
-            }
-            .padding(.horizontal, 18).padding(.vertical, 8).frame(minHeight: 58)
-        }
-        .onAppear { name = setup.hands.id }
-        .onDisappear { work?.cancel() }
-        .onChange(of: name) { if state != .looking { state = .none } }
-    }
-    private func action(_ title: LocalizedStringKey, _ run: @escaping () -> Void) -> some View {
-        Button(title, action: run).font(.body.weight(.semibold)).foregroundStyle(FlightPalette.action).frame(minHeight: 44)
-    }
-    private var note: Text {
-        switch state {
-        case .looking: Text("Looking it up…").foregroundStyle(FlightPalette.detail)
-        case .testing: Text("Asking for one tap…").foregroundStyle(FlightPalette.detail)
-        case .unknown: Text("OpenRouter lists no such model that sees and uses tools.").foregroundStyle(FlightPalette.detail)
-        case .said(let words, let good): Text(words).foregroundStyle(good ? FlightPalette.sea : FlightPalette.ink)
-        case .none: Text(fresh ? "Not in use yet" : "\(L("In use: %@", setup.hands.name))").foregroundStyle(FlightPalette.detail)
-        }
-    }
-    private func look() {
-        writing = false
-        state = .looking
-        let wanted = typed
-        work = Task {
-            do {
-                let list = try await RouterCatalog.models()
-                guard !Task.isCancelled, wanted == typed else { state = .none; return }
-                if let found = RouterCatalog.find(wanted, in: list) { take(found) } else { state = .unknown }
-            } catch { state = .said("Couldn’t reach OpenRouter. Try again.", good: false) }
-        }
-    }
-    private func take(_ model: RouterModel) {
-        setup.hands = model
-        name = model.id
-        state = .none
-    }
-    private func test() {
-        writing = false
-        state = .testing
-        work = Task {
-            let result = await RouterProbe.run(setup)
-            guard !Task.isCancelled else { return }
-            switch result.outcome {
-            case .hit(let seconds): state = .said("\(L("Hit the target in %@.", ModelPrice.seconds(seconds)))", good: true)
-            case .turned(let pixels, _):
-                setup.tuning.pixels = pixels
-                state = .said("\(L("Hit the target counting in %@, so taps now do too.", L(pixels ? "pixels" : "thousandths")))", good: true)
-            case .missed: state = .said("Missed the target. It may not suit this.", good: false)
-            case .idle: state = .said("It answered without taking the step. The model or its server may not support tools.", good: false)
-            case .failed(let why): state = .said("\(why)", good: false)
-            }
-        }
     }
 }
 

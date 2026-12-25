@@ -18,16 +18,10 @@ enum RouterProbe {
 
     /// Also returns the setup with what the test found out about the server.
     static func run(_ setup: RouterSetup, key given: String? = nil) async -> (outcome: Outcome, setup: RouterSetup) {
-        guard let server = setup.server else {
-            guard let key = RouterVault.read() else { return (.failed(L("Connect OpenRouter first.")), setup) }
-            // So the time is the model's and not the first connection's.
-            _ = await RouterCatalog.credit()
-            return done(await ask(setup, key: key).0, setup)
-        }
         // Servers disagree on a few settings, and say so one at a time.
         var setup = setup, patience = Patience()
         while true {
-            let (outcome, next, busy) = await ask(setup, key: given ?? OwnVault.read(server))
+            let (outcome, next, busy) = await ask(setup, key: given ?? OwnVault.read(setup.server))
             if let next { setup.server = next; continue }
             // Some answer at once that they are still loading the model.
             // Being asked too often is a reason to read, not to wait for.
@@ -38,9 +32,10 @@ enum RouterProbe {
     private static func done(_ outcome: Outcome, _ setup: RouterSetup) -> (Outcome, RouterSetup) {
         var setup = setup
         if case .turned(let pixels, _) = outcome {
-            // What a model of one's own does is known only from here. It isn't a
+            // What a model does is known only from here. It isn't a
             // choice of its owner, who could take that back without knowing.
-            if setup.server != nil { setup.hands.pixels = pixels; setup.tuning.pixels = nil } else { setup.tuning.pixels = pixels }
+            setup.hands.pixels = pixels
+            setup.tuning.pixels = nil
         }
         return (outcome, setup)
     }
@@ -55,22 +50,19 @@ enum RouterProbe {
             ["type": "image_url", "image_url": ["url": "data:image/jpeg;base64," + photo.data.base64EncodedString()]],
         ] as [[String: Any]]]], hands: hands, folds: false)
         // A computer at home may have to load the model first.
-        guard let request = try? setup.ask(body, key: key, within: setup.server == nil ? 30 : 180) else { return (.missed, nil, nil) }
+        guard let request = try? setup.ask(body, key: key, within: setup.server.near ? 180 : 60) else { return (.missed, nil, nil) }
         let start = ContinuousClock.now, data: Data, response: URLResponse
         do { (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight()) } catch {
-            guard let server = setup.server, (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil, nil) }
+            let server = setup.server
+            guard (error as? URLError)?.code != .timedOut else { return (.failed(L("No answer in time.")), nil, nil) }
             let fault = FlightFault.silent(server, error)
             return (.failed(([fault.message] + fault.steps.prefix(server.near ? 3 : 1)).joined(separator: " ")), nil, nil)
         }
         let spent = (ContinuousClock.now - start) / .seconds(1)
         func turned(_ status: Int, _ words: String) -> (Outcome, OwnServer?, RouterCall.Refusal?) {
-            if let server = setup.server {
-                let after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
-                return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words),
-                        Patience.busy(status) ? .init(status: status, words: words, after: after) : nil)
-            }
-            // OpenRouter names the setting that didn't fit.
-            return (.failed(words.isEmpty ? RouterCall.Refusal(status: status).fault.message : L("OpenRouter says: %@", words)), nil, nil)
+            let server = setup.server, after = (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Retry-After").flatMap(Double.init)
+            return (.failed(FlightFault.declined(by: server.host, status: status, words: words).message), server.after(status, words),
+                    Patience.busy(status) ? .init(status: status, words: words, after: after) : nil)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard status == 200 else { return turned(OwnServer.meant(status, data), OwnServer.reason(data)) }

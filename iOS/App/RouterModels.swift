@@ -22,12 +22,3 @@ extension RouterModel {
     ]
     static let trials = 14
 }
-extension RouterSetup.Preset {
-    var model: RouterModel {
-        switch self {
-        case .fastest: RouterModel.tested[0]
-        case .balanced: RouterModel.tested[1]
-        case .careful: RouterModel.tested[2]
-        }
-    }
-}

@@ -56,25 +56,29 @@ App names are read once from the phone when a session starts, matched on the pho
 
 A change on screen is sent at once and repeated three times within about half a second, because the encoder may drop or blur a new screen. A still screen is then sent about once a second. The model gets the settled view before it hears that a scroll finished. Taps in the same message as a scroll are refused, since the page has moved.
 
-### Your own mix
+### The owner's own models
 
-Settings → Your AI switches between a model of the owner's own, a mix on OpenRouter and Skydive. `FlightLive` owns the phone in every case and only talks to a `PhoneCall`, so every check on input stays the same. `PhoneSession` is Skydive. `RouterCall` is the other two. On OpenRouter it is paid from the owner's account:
+Settings → Your AI switches between the owner's own models, Skydive and a cloud agent. `FlightLive` owns the phone in every case and only talks to a `PhoneCall`, so every check on input stays the same. `PhoneSession` is Skydive, `AgentCall` the agent and `RouterCall` the owner's own.
 
-- **Listening.** `RouterEars` streams the shared microphone to ElevenLabs Scribe for the whole call. Scribe v3 also says how likely it is that a sentence is over, so a request can start before the pause is certain. No step is sent until the sentence is.
+A `RouterSetup` is one server with a model that acts, a choice of who listens and the settings sent along. `RouterSetup.known` keeps one for each server, the one in use first. `ModelList` holds what a server offers, what its owner added and how the tests ended. `ModelPicker` tries a model out before it takes it.
+
+- **Listening.** `PhoneEars` is the recognizer of iOS. With a speech model on the server, `ServerEars` wraps it: the phone still decides when a sentence is over, and what counts at once, such as 停 or “Open Maps”. Only a final sentence is sent to `/audio/transcriptions`, with up to 1.5 seconds of sound before it. The server gets three seconds. After three failures in a row it isn't asked again in that call. Words that don't fit the length of what the phone heard are dropped, because speech models make things up in silence.
 - **Acting.** A vision model gets the history in words and one picture of the screen, and answers with steps. `PhoneMove` turns them into gestures or refuses them. The next picture goes out as soon as the screen reacts. If it changes again before an answer, that request is dropped and a new one is sent, once.
 - **Without a model.** “Open Maps” and similar whole sentences are done at once. “In Safari, look up…” opens Safari while the owner is still talking.
 
-A tap is refused if that part of the screen changed since the picture. Replies are read out loud on the phone, and words that match the last reply are not taken for the owner's. A model can end a call only by quoting its owner's goodbye. The key stays in the Keychain. Only providers that don't keep data are asked for steps (`data_collection: deny`); that setting doesn't cover speech.
+A tap is refused if that part of the screen changed since the picture. Replies are read out loud on the phone, and words that match the last reply are not taken for the owner's. A model can end a call only by quoting its owner's goodbye.
 
-Under Advanced the owner can name any OpenRouter model and change what is sent with it: thinking, picture size, temperature, more instructions and extra JSON. `RouterSetup.options` puts their settings over ours, but `messages`, `tools` and `stream` stay the app's. A model answers with positions in pixels or in thousandths, which can't be told from its name, so `RouterProbe` asks for one tap on a drawn keypad through the same request as a call. If the tap is right only when read the other way, it switches that setting.
+Under Advanced the owner can change what is sent: thinking, picture size, temperature, more instructions and extra JSON. `RouterSetup.options` puts their settings over ours, but `messages`, `tools` and `stream` stay the app's. A model answers with positions in pixels or in thousandths, which can't be told from its name, so `RouterProbe` asks for one tap on a drawn keypad through the same request as a call. If the tap is right only when read the other way, it switches that setting.
 
-Setup begins with a model of the owner's own. Use something else offers `RouterPage`, which signs in through OpenRouter or takes a key its owner copied, once OpenRouter accepts it, and ChatGPT.
+**OpenRouter** is an address like any other, with a few extras because we know it (`OwnServer.market`). Requests carry its own settings: only providers that don't keep data are asked for steps (`data_collection: deny`), which doesn't cover speech. A request that hangs is sent a second time. `RouterEars` can stream the microphone to ElevenLabs Scribe for the whole call instead. Scribe v3 also says how likely it is that a sentence is over, so a request can start before the pause is certain. No step is sent until the sentence is. Its key is checked before a call.
+
+Earlier versions had two choices, a model of one's own and a mix on OpenRouter with a sign-in. `FormerRouter.move()` turns what was saved for the second one into a server like the others, with its key.
 
 ### A server of the owner's own
 
 `OwnServer` reads the address its owner typed. It adds what is missing, removes `/chat/completions`, and refuses plain http outside the owner's network, this phone itself and the address of the local tunnel. `app.yml` has the same private ranges as exceptions for App Transport Security, so iOS refuses the rest too. `Tests/Flight/Network.sh` tries both in a simulator. Redirects aren't followed, and `OwnVault` keeps each key under the server it was typed for, so no other one gets it.
 
-- **Listening.** `PhoneEars` gives the shared microphone to the recognizer of iOS, on the phone. It reports words but not the end of a sentence, so `SpeechTurn` decides that from rest, quiet and unfinished phrases. Where somebody talks without a pause, such as on television, a sentence ends after 20 seconds, and a stop word counts when the recognizer reports it as a phrase of its own.
+- **Noticing speech.** `PhoneEars` gives the shared microphone to the recognizer of iOS, on the phone. It reports words but not the end of a sentence, so `SpeechTurn` decides that from rest, quiet and unfinished phrases. Where somebody talks without a pause, such as on television, a sentence ends after 20 seconds, and a stop word counts when the recognizer reports it as a phrase of its own.
 - **Asking.** Only settings every server knows are sent. If one is turned down by name, it is worded differently or left out, for good. A request is never sent twice to save time, because a computer at home would work on both.
 - **Waiting.** A near server first gets the manual without a picture, so the model is loaded and has read it before the first sentence. Before a call greets its owner, it checks that something answers. A server that stays silent twice ends the call. One that is still loading, or was asked too often, gets 90 seconds, and a lost connection 20.
 

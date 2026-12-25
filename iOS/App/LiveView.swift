@@ -26,7 +26,6 @@ struct LiveView: View {
     private enum Panel: String, Identifiable {
         case settings = "Settings"
         case help = "How it works"
-        case router = "OpenRouter"
         case own = "Your own model"
         case agent = "Cloud agent"
         var id: String { rawValue }
@@ -86,7 +85,7 @@ struct LiveView: View {
                             pendingCheck = false
                             model.dismissError()
                             completedSetup = true
-                        }, test: { showTest = true }, own: { sheet = .own }, router: { sheet = .router }, agent: { sheet = .agent })
+                        }, test: { showTest = true }, own: { sheet = .own }, agent: { sheet = .agent })
                 } else {
                     ScrollView {
                         VStack(spacing: 32) {
@@ -138,7 +137,7 @@ struct LiveView: View {
                 case .settings:
                     SettingsPage(
                         paired: setup.paired, signedIn: model.signedIn, canSignIn: setup.paired && (model.readyForLogin || model.brain.routed),
-                        brain: model.brain, use: model.use, connect: model.connect, pairServer: model.connect,
+                        brain: model.brain, use: model.use, connect: model.connect, forget: model.forget, pairServer: model.connect,
                         go: { step in
                             afterSheet = step
                             sheet = nil
@@ -146,15 +145,6 @@ struct LiveView: View {
                 case .help: HelpPage { sheet = nil }
                 case .own: OwnPage(save: model.connect) { sheet = nil }
                 case .agent: AgentPage(save: model.connect) { sheet = nil }
-                case .router:
-                    RouterPage(connect: {
-                        afterSheet = .router
-                        sheet = nil
-                    }, paste: { key in
-                        let trouble = await model.connect(key: key)
-                        if trouble == nil { sheet = nil }
-                        return trouble
-                    }, close: { sheet = nil })
                 }
             }
             .preferredColorScheme(.light)
@@ -477,8 +467,7 @@ struct LiveView: View {
     /// Who gets what during a call.
     private var shared: String {
         switch model.brain {
-        case .own: L("%@ gets your screen during a call. Your voice stays on this iPhone.", RouterSetup.own?.server?.host ?? L("Your own model"))
-        case .mix: L("%@ gets your screen and ElevenLabs your voice during a call.", RouterSetup.saved.hands.maker)
+        case .own: L(RouterSetup.own?.ears == nil ? "%@ gets your screen during a call. Your voice stays on this iPhone." : "%@ gets your screen and your voice during a call.", RouterSetup.own?.server.host ?? L("Your own model"))
         case .skydive: L("OpenAI sees your screen and hears you during a call.")
         case .agent: L("Agents you allow get your screen through %@. What the microphone hears stays on this iPhone.", AgentServer.saved?.host ?? L("your agent server"))
         }
@@ -507,11 +496,9 @@ struct LiveView: View {
         case .signIn:
             switch model.brain {
             case .own: sheet = .own
-            case .mix: sheet = .router
             case .skydive: model.signIn()
             case .agent: sheet = .agent
             }
-        case .router: model.signIn(.mix)
         case .pair: setup.pair()
         case .guide:
             model.pairingChanged()

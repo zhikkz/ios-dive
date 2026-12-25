@@ -1,7 +1,5 @@
 import Foundation
 
-enum RouterVault { static func read() -> String? { nil } }
-
 /// The owner's own server: its address, what is sent there, what comes back, and
 /// when a sentence this iPhone heard is over.
 @main enum OwnChecks {
@@ -52,6 +50,11 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(home.address("chat/completions").absoluteString == "http://192.168.1.20:11434/v1/chat/completions")
         // Another port, scheme or name is another server for the key.
         precondition(Set(["192.168.1.20:11434", "192.168.1.20:1234", "https://192.168.1.20:11434", "192.168.1.21:11434"].map { try! OwnServer.read($0).origin }).count == 4)
+        // OpenRouter is one address among others, and its own path is easily left out.
+        for typed in ["openrouter.ai", "https://openrouter.ai/", "https://openrouter.ai/api", "openrouter.ai/v1", "https://openrouter.ai/api/v1/chat/completions", "OpenRouter.ai/api/v1/models"] {
+            precondition(base(typed) == "https://openrouter.ai/api/v1" && (try! OwnServer.read(typed)) == .openRouter, "\(typed) became \(base(typed))")
+        }
+        precondition(OwnServer.openRouter.market && !away.market && !home.market && !(try! OwnServer.read("https://openrouter.ai.example.com")).market && wrong("http://openrouter.ai/api/v1") == .open)
         precondition(OwnServer.key(" Bearer abc-123\n") == "abc-123" && OwnServer.key("") == "" && OwnServer.key("a\nb: c") == nil && OwnServer.key("钥匙") == nil)
     }
 
@@ -59,7 +62,7 @@ enum RouterVault { static func read() -> String? { nil } }
         // The same text every time, or a server would read the manual again for each step.
         var once = Set<Data>()
         for _ in 0..<20 {
-            let setup = RouterSetup(hands: RouterSetup.Preset.balanced.model)
+            let setup = RouterSetup(hands: RouterModel.tested[1], server: .openRouter)
             once.insert(try! setup.ask(setup.body([["role": "user", "content": "Open Maps"]], hands: setup.fitted, folds: false), key: nil, within: 60).httpBody!)
         }
         precondition(once.count == 1)
@@ -134,7 +137,6 @@ enum RouterVault { static func read() -> String? { nil } }
             precondition(OwnServer.reason(Data(body.utf8)) == "no such model", body)
         }
         precondition(OwnServer.reason(Data("<html>".utf8)).isEmpty)
-        precondition(OwnServer.models(Data(#"{"data":[{"id":"seer:7b"},{"id":"nomic-embed-text"},{"id":"alpha"},{"id":"whisper-1"}]}"#.utf8)) == ["alpha", "seer:7b"] && OwnServer.models(Data("<html>".utf8)).isEmpty)
         precondition(RouterReply.spoken("<think>Hm.</think>\n好了。") == "好了。" && RouterReply.spoken("<think>Hm.") == "" && RouterReply.spoken("Hm.</think>Done.") == "Done." && RouterReply.spoken(" Done. ") == "Done.")
     }
 

@@ -1,8 +1,6 @@
 // Changed for iOS Dive. See NOTICE.
 import Foundation
 
-enum RouterVault { static func read() -> String? { nil } }
-
 /// What a model asks for, turned into gestures. No model, network or phone.
 @main enum MoveChecks {
     static func main() {
@@ -80,12 +78,8 @@ enum RouterVault { static func read() -> String? { nil } }
                       "打开抖音极", "打开抖音极速版", "打开百度贴吧看", "打开京东金"] {
             precondition(PhoneMove.opening(early) == nil, early)
         }
-        // OpenRouter's list: only models that see and use tools, and how they count.
-        let list = RouterCatalog.read(Data(#"{"data":[{"id":"openai/x","name":"OpenAI: X","architecture":{"input_modalities":["text","image"],"output_modalities":["text"]},"supported_parameters":["tools"],"pricing":{"prompt":"0.000001","completion":"0.000005"},"reasoning":{"mandatory":true,"supported_efforts":["high","low"]}},{"id":"a/blind","architecture":{"input_modalities":["text"],"output_modalities":["text"]},"supported_parameters":["tools"]}]}"#.utf8))
-        precondition(list.count == 1 && list[0].name == "X" && list[0].maker == "OpenAI" && list[0].pixels && list[0].reasoning == #"{"effort":"low"}"#)
-        precondition(RouterSetup.Preset.allCases.allSatisfy { $0.model.passed != nil } && Set(RouterModel.tested.map(\.id)).count == RouterModel.tested.count)
         // The owner's settings win over ours, and can't break how answers are read.
-        var own = RouterSetup(hands: RouterSetup.Preset.fastest.model)
+        var own = RouterSetup(hands: RouterModel.tested[0], server: .openRouter)
         precondition(own.options(for: own.hands)["service_tier"] as? String == "priority" && own.changes == 0)
         own.tuning.thinking = .high
         own.tuning.json = "{\u{201C}stream\u{201D}: false, \"top_p\": 0.5, \"provider\": {\"sort\": \"price\"}}"
@@ -96,22 +90,19 @@ enum RouterVault { static func read() -> String? { nil } }
         precondition(own.options(for: own.hands)["top_p"] == nil && own.changes == 1)
         precondition(try! JSONDecoder().decode(RouterSetup.self, from: JSONEncoder().encode(own)) == own)
         // The manual is only marked for Claude, and thinking harder is one level, once.
-        let hands = RouterSetup.Preset.balanced.model, plain = RouterSetup(hands: hands)
+        let hands = RouterModel.tested[1], plain = RouterSetup(hands: hands, server: .openRouter)
         let first = plain.body([], hands: hands, folds: false), harder = plain.body([], hands: hands, folds: false, think: true)
         let system = (first["messages"] as? [[String: Any]])?.first?["content"] as? [[String: Any]]
         precondition((system?.first?["cache_control"] as? [String: String]) == ["type": "ephemeral"] && (system?.first?["text"] as? String)?.contains("Answer in the language") == true)
         precondition((first["reasoning"] as? [String: Any])?["effort"] as? String == "low" && (harder["reasoning"] as? [String: String])?["effort"] == "medium" && harder["max_tokens"] as? Int == 4000)
-        let quick = RouterSetup.Preset.fastest.model
-        precondition((RouterSetup(hands: quick).body([], hands: quick, folds: false)["messages"] as? [[String: Any]])?.first?["content"] is String)
+        let quick = RouterModel.tested[0]
+        precondition((RouterSetup(hands: quick, server: .openRouter).body([], hands: quick, folds: false)["messages"] as? [[String: Any]])?.first?["content"] is String)
         precondition((own.body([], hands: own.hands, folds: false, think: true)["reasoning"] as? [String: String])?["effort"] == "high")
         // A setup saved before there was a language still opens.
         own.language = "zh"
-        precondition(own.changes == 2 && RouterSetup(hands: quick).language == nil)
+        precondition(own.changes == 2 && RouterSetup(hands: quick, server: .openRouter).language == nil)
         let older = String(decoding: try! JSONEncoder().encode(plain), as: UTF8.self)
         precondition(!older.contains("language") && (try? JSONDecoder().decode(RouterSetup.self, from: Data(older.utf8))) == plain)
-        // A name can carry how it runs, and an unlisted one still says who made it.
-        precondition(RouterCatalog.find("openai/x:nitro", in: list)?.id == "openai/x:nitro" && RouterCatalog.find("openai/y", in: list) == nil)
-        precondition(RouterModel.named("acme/seer").maker == "Acme")
         print("Passed model steps, typing, goodbyes and instant commands")
     }
 }

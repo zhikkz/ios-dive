@@ -15,7 +15,7 @@ if [[ "${1:-}" == "--preview" ]]; then
     fi
     for state in "$@"; do
         case "$state" in
-            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-7][0-9]|tap-fault|report|own|ai|agent) ;;
+            guest|paired|prepare|preparing|signing|installing|verifying|finished|connect|ready|warming|sharing|listening|question|asking|reply|interrupted|reconnect|fault-[1-8][0-9]|tap-fault|report|own|ai|models|ears|agent) ;;
             *) echo "Unknown preview state: $state" >&2; exit 2 ;;
         esac
     done
@@ -33,7 +33,7 @@ echo "Flight UI logs and screenshots in $d"
 # account client, WebRTC, developer services or the native input library.
 mkdir "$d/App" "$d/Checks"
 cp Tests/Flight/Check.swift "$d/Checks/"
-cp iOS/App/{Words,App,Brain,RouterSetup,RouterModels,OwnServer,RouterReply,YourAIPage,OwnPage,AgentPage,AgentLink,AgentProof,AdvancedPage,RouterPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
+cp iOS/App/{Words,App,Brain,RouterSetup,RouterModels,ModelList,ModelPicker,OwnServer,RouterReply,YourAIPage,OwnPage,AgentPage,AgentLink,AgentProof,AdvancedPage,TapReceipt,LiveView,Page,SettingsPage,HelpPage,BetterVoice,StartAction,FlightGuide,FlightOpening,FlightFault,FaultView,FlightSupport,FlightStyle,OwnerAsk,ScreenPose,StartGate}.swift Tests/Flight/LiveDouble.swift "$d/App/"
 cp iOS/App/{TypingLayout.swift,KeyboardLayouts.json,Voice*.swift,*.metal} "$d/App/"
 sed -n '/^enum SoloPhase /p' iOS/App/Consent.swift > "$d/App/Phase.swift"
 grep -q 'enum SoloPhase' "$d/App/Phase.swift"
@@ -141,6 +141,8 @@ if [[ "$mode" == preview ]]; then
             connect) args+=(--test-paired) ;;
             tap-fault) args=(--test-paired --test-tap-fault --test-open-tap) ;;
             own) args=(--test-paired --test-open-own) ;;
+            models) args=(--test-paired --test-signed-in --test-open-models) ;;
+            ears) args=(--test-paired --test-signed-in --test-open-ears) ;;
             agent) args=(--test-paired --test-open-agent) ;;
             ai) args=(--test-paired --test-signed-in --test-open-ai) ;;
             report) args=(--test-paired --test-signed-in --test-preview fault-31 --test-open-report) ;;
@@ -182,7 +184,7 @@ for test in json.loads((p/'manifest.json').read_text()):
 print('Screenshots', sorted(f.name for f in out.glob('*.png')))
 PY
 if [[ "$result_code" != 0 ]]; then exit "$result_code"; fi
-for state in guest help connect own-model openrouter asking question settings tap target fault report reconnect ready sharing; do
+for state in guest help connect own-model ai-models ai-ears ai-openrouter asking question settings tap target fault report reconnect ready sharing; do
     [[ -n "${FLIGHT_ONLY:-}" ]] || test -s "screenshots/$state.png" || { echo "Missing screenshot: $state" >&2; exit 1; }
 done
 grep -E '^Test Case .* passed|TEST SUCCEEDED|Executed [[:digit:]]+ test|Invalid frame dimension' test.log >results.txt

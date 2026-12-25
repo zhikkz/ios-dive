@@ -88,15 +88,14 @@ import AVFAudio
     private var connected:Bool {
         switch brain {
         case .own:RouterSetup.own != nil
-        case .mix:RouterVault.saved
         case .skydive:account.signedIn
         case .agent:AgentServer.ready
         }
     }
     /// Someone who connected an account before there was a recommendation keeps it.
     private func settle(){
-        guard Brain.open,RouterSetup.own==nil else {return}
-        if account.signedIn {Brain.chosen = .skydive} else if RouterVault.saved {Brain.chosen = .mix}
+        if Brain.open,RouterSetup.own==nil,account.signedIn {Brain.chosen = .skydive}
+        FormerRouter.move()
         brain=Brain.chosen
     }
     func use(_ next:Brain){
@@ -107,7 +106,6 @@ import AVFAudio
     private func dial()->(any PhoneCall)? {
         switch brain {
         case .own:RouterSetup.own.map {RouterCall(setup:$0)}
-        case .mix:RouterCall(setup:.saved)
         case .skydive:PhoneSession()
         case .agent:AgentServer.saved.flatMap {server in AgentVault.read().map {key in
             AgentCall(server:server,key:key,send:AgentServer.line(server.base)) {next in
@@ -203,32 +201,31 @@ import AVFAudio
         signingIn=true;dismissError()
         auth=Task{
             defer {signingIn=false;signedIn=connected;auth=nil}
-            do { if brain == .mix {try await account.routerLogin()} else {try await account.browserLogin()} }
+            do { try await account.browserLogin() }
             catch is CancellationError {Brain.chosen=before;brain=before}
             catch { explain(.account((error as? GlideError)?.message ?? "Couldn’t sign in. Check your internet connection and try again.",at:brain.account)) }
         }
     }
     func cancelSignIn(){auth?.cancel()}
-    /// Saves an OpenRouter key its owner copied and switches to it. Says what was wrong otherwise.
-    func connect(key:String) async -> String? {
-        do {
-            guard try await RouterCatalog.accepts(key) else {return L("OpenRouter didn’t accept that key.")}
-            guard phase == .idle,!signingIn else {return L("Finish the call first.")}
-            try RouterVault.write(key)
-        }
-        catch {return (error as? GlideError)?.message ?? L("Couldn’t reach OpenRouter. Check your connection.")}
-        use(.mix);signedIn=connected;dismissError()
-        return nil
-    }
     /// Saves the owner's own model and switches to it. Says what was wrong otherwise.
     /// Without a key, the one kept for this address stays.
     func connect(_ setup:RouterSetup,key:String?)->String? {
         guard phase == .idle,!signingIn else {return L("Finish the call first.")}
-        guard let server=setup.server else {return nil}
-        do {if let key {try OwnVault.write(key,for:server)} else if OwnVault.read(server)==nil {try OwnVault.clear()}}
+        do {if let key {try OwnVault.write(key,for:setup.server)}}
         catch {return (error as? GlideError)?.message ?? L("Unlock your phone to save the key.")}
         RouterSetup.own=setup
         use(.own);signedIn=connected;dismissError()
+        return nil
+    }
+    /// Forgets one of the owner's servers with its key. The one before it is used then.
+    func forget(_ server:OwnServer)->String? {
+        guard phase == .idle,!signingIn else {return L("Finish the call first.")}
+        let rest=RouterSetup.known.filter {$0.server.base != server.base}
+        do {if !rest.contains(where:{$0.server.origin==server.origin}) {try OwnVault.clear(server)}}
+        catch {return (error as? GlideError)?.message ?? L("Unlock your phone and try again.")}
+        RouterSetup.known=rest
+        ModelList.save(nil,for:server)
+        signedIn=connected
         return nil
     }
     /// Keeps the server this iPhone was just paired with and switches to it.
@@ -243,8 +240,7 @@ import AVFAudio
         guard !signingIn,phase == .idle else {return}
         do {
             switch brain {
-            case .own:try OwnVault.clear();RouterSetup.own=nil
-            case .mix:try RouterVault.clear()
+            case .own:try OwnVault.clear();RouterSetup.known=[];ModelList.clear()
             case .skydive:try account.logout()
             case .agent:try AgentVault.clear();AgentServer.saved=nil
             }

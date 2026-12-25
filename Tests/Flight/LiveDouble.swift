@@ -32,9 +32,29 @@ struct SelfCheckView: View {
         } else if kind == 5 {
             Color.white.sheet(isPresented: .constant(true)) { AgentPage(save: { _, _ in nil }) {} }
         } else if kind == 3 || kind == 4 {
-            Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect, pairServer: live.connect) {} }
+            Color.white.sheet(isPresented: .constant(true)) { YourAIPage(brain: .own, use: { _ in }, connect: live.connect, forget: live.forget, pairServer: live.connect) {} }
+        } else if kind == 6 || kind == 7 {
+            Color.white.sheet(isPresented: .constant(true)) { PickerPage(ears: kind == 7) }
         } else {
             Color.white.sheet(isPresented: .constant(true)) { FaultSheet(fault: .notFound, report: FlightPath.sample(.notFound)) }
+        }
+    }
+}
+/// One of the two lists by itself, with a test of each kind.
+private struct PickerPage: View {
+    let ears: Bool
+    @State private var list: ModelList = {
+        var list = ModelList()
+        list.take(RouterCatalog.home)
+        _ = list.add("my/seer-pro:32b", at: RouterCatalog.server)
+        list.note(.init(end: .hit, seconds: 1.4, pixels: false), for: "qwen3-vl:32b")
+        list.note(.init(end: .missed), for: "blind")
+        return list
+    }()
+    var body: some View {
+        FlightPage(title: ears ? "Hears you" : "Sees and taps", close: {}) {
+            let setup = RouterSetup(hands: .own("qwen3-vl:32b", at: RouterCatalog.server), server: RouterCatalog.server)
+            if ears { EarsPicker(setup: setup, list: $list) { _ in } } else { ModelPicker(setup: setup, chosen: setup.hands.id, list: $list) { _ in } }
         }
     }
 }
@@ -43,12 +63,12 @@ enum SelfCheck {
     static var requested: Int? {
         let args = ProcessInfo.processInfo.arguments
         return args.contains("--test-open-tap") ? 1 : args.contains("--test-open-report") ? 2
-            : args.contains("--test-open-own") ? 3 : args.contains("--test-open-ai") ? 4 : args.contains("--test-open-agent") ? 5 : nil
+            : args.contains("--test-open-own") ? 3 : args.contains("--test-open-ai") ? 4 : args.contains("--test-open-agent") ? 5
+            : args.contains("--test-open-models") ? 6 : args.contains("--test-open-ears") ? 7 : nil
     }
 }
 
 /// No key and no network here.
-enum RouterVault { static func read() -> String? { nil } }
 enum AgentVault { static func read() -> Data? { nil } }
 extension AgentServer {
     static var saved: Self?
@@ -70,8 +90,27 @@ enum PhoneSpeech { @discardableResult static func ready(_ language: String?) asy
 enum RouterProbe {
     enum Outcome { case hit(seconds: Double), turned(pixels: Bool, seconds: Double), missed, idle, failed(String) }
     static func run(_ setup: RouterSetup, key: String? = nil) async -> (outcome: Outcome, setup: RouterSetup) {
-        (setup.hands.id == "blind" ? .idle : .hit(seconds: 1.2), setup)
+        try? await Task.sleep(for: .milliseconds(200))
+        return (setup.hands.id == "blind" ? .idle : .hit(seconds: 1.2), setup)
     }
+}
+enum EarsProbe {
+    enum Outcome { case heard(String, seconds: Double), nothing, failed(String) }
+    static func run(_ setup: RouterSetup) async -> Outcome {
+        try? await Task.sleep(for: .milliseconds(200))
+        return setup.ears == "deaf" ? .nothing : .heard("Open Maps.", seconds: 0.6)
+    }
+}
+enum RouterCatalog {
+    static let server = try! OwnServer.read("192.168.1.20:11434")
+    static var home: ModelList.Offer { .init(hands: ["blind", "llama4:scout", "qwen3-vl:32b"].map { .own($0, at: server) }, ears: ["whisper-1"]) }
+    static func load(_ server: OwnServer, key: String?) async throws -> ModelList.Offer {
+        try? await Task.sleep(for: .milliseconds(200))
+        if server.market { return .init(hands: RouterModel.tested, ears: RouterSetup.live + ["openai/whisper-1"]) }
+        guard server.near else { throw RouterReply.Broken(status: 401, words: "") }
+        return home
+    }
+    static func credit() async -> Double? { nil }
 }
 
 @MainActor final class FlightLive: ObservableObject {
@@ -81,6 +120,11 @@ enum RouterProbe {
     /// The signed-in states have a model of their own.
     func use(_ next: Brain) { brain = next; signedIn = next == .own ? RouterSetup.own != nil : next == .agent ? AgentServer.ready : ProcessInfo.processInfo.arguments.contains("--test-signed-in") }
     func connect(_ setup: RouterSetup, key: String?) -> String? { RouterSetup.own = setup; brain = .own; signedIn = true; return nil }
+    func forget(_ server: OwnServer) -> String? {
+        RouterSetup.known.removeAll { $0.server.base == server.base }
+        signedIn = RouterSetup.own != nil
+        return nil
+    }
     func connect(_ server: AgentServer, key: Data) -> String? {
         AgentServer.saved = server
         // As if a session had been there already.
@@ -89,7 +133,6 @@ enum RouterProbe {
         signedIn = true
         return nil
     }
-    func connect(key: String) async -> String? { "OpenRouter didn’t accept that key." }
     @Published var signedIn = ProcessInfo.processInfo.arguments.contains("--test-signed-in")
     @Published var signingIn = false
     @Published var fault: FlightFault? = ProcessInfo.processInfo.arguments.contains("--test-error") ? .vpnLost : nil
@@ -116,8 +159,8 @@ enum RouterProbe {
     // target does not include this file or any launch-argument handlers.
     init() {
         let args = ProcessInfo.processInfo.arguments
-        let sample = try? OwnServer.read("192.168.1.20:11434")
-        RouterSetup.own = args.contains("--test-signed-in") ? sample.map { RouterSetup(hands: .own("qwen3-vl:32b", at: $0), server: $0) } : nil
+        ModelList.clear()
+        RouterSetup.own = args.contains("--test-signed-in") ? RouterSetup(hands: .own("qwen3-vl:32b", at: RouterCatalog.server), server: RouterCatalog.server) : nil
         guard let idx = args.firstIndex(of: "--test-preview"), args.indices.contains(idx + 1) else { return }
         let state = args[idx + 1]
         let completed = ["ready", "warming", "sharing", "listening", "question", "asking", "reply", "interrupted"].contains(state)

@@ -280,6 +280,8 @@ extension FlightFault {
     static func declined(by host: String, status: Int, words: String) -> Self {
         let reason: String = switch status {
         case 401, 403: L("It didn’t accept the key.")
+        case 402: L("The credit for this key has run out.")
+        case 429 where words.isEmpty: L("It gets too many requests right now. Try again in a minute.")
         case 404 where words.isEmpty: L("It doesn’t know this address or model.")
         default: words.isEmpty ? L("It answered with error %@.", status) : L("It says: %@", words)
         }
@@ -288,10 +290,10 @@ extension FlightFault {
                     "The model has to see pictures and use tools."]).traced("HTTP \(status)")
     }
     static let deaf = Self(code: 79, title: "Speech recognition isn’t ready",
-        message: "With your own model, this iPhone turns your speech into words. iOS didn’t have what it needs for that.",
+        message: "With your own model, this iPhone notices when you speak. iOS didn’t have what it needs for that.",
         steps: ["Connect to the internet once, so iOS can download your language.",
                 "Pick another one under Settings → Your AI → Advanced → Spoken language.",
-                "If that doesn’t help, choose OpenRouter or Skydive under Your AI. They don’t need it."])
+                "If that doesn’t help, choose Skydive under Your AI. With OpenRouter you can also pick Scribe under Hears you. They don’t need it."])
 
     /// OpenAI answered the request to start a call with something else.
     static func declined(_ status: Int, _ reply: Data) -> Self {

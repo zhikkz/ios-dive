@@ -2,10 +2,10 @@
 import CoreGraphics
 import Foundation
 
-/// A call without one live model. Streaming speech recognition listens, and a
-/// fast vision model does the steps. Both run through the owner's OpenRouter
-/// account. With a server of their own, this iPhone listens instead. Each step
-/// sees only the newest screen, so an old one can't mislead it.
+/// A call without one live model. Speech recognition listens, on this iPhone or
+/// with a model of the owner's choice, and a vision model on the same server
+/// does the steps. Each step sees only the newest screen, so an old one can't
+/// mislead it.
 @MainActor final class RouterCall: PhoneSteps, PhoneCall {
     private let microphone = LiveVoice(rate: 16_000)
     var voice: any VoiceInput { microphone }
@@ -18,7 +18,7 @@ import Foundation
         self.setup = setup
         hands = setup.fitted
         // A model at home may need a while for a picture.
-        patience = setup.server == nil ? 20 : 60
+        patience = setup.server.market ? 20 : 60
         let session = URLSessionConfiguration.ephemeral
         session.timeoutIntervalForRequest = patience
         session.httpMaximumConnectionsPerHost = 4
@@ -76,22 +76,18 @@ import Foundation
     // MARK: Line
 
     func connect(account: GlideAccount, capture: PhoneCapture, earlier: String?) async throws {
-        if let server = setup.server { key = OwnVault.read(server) } else {
-            key = RouterVault.read()
-            guard key != nil else { throw GlideError.account(L("Connect OpenRouter first.")) }
-        }
+        key = OwnVault.read(setup.server)
         self.capture = capture
         history.removeAll { $0["role"] as? String == "system" }
         Task.detached(priority: .userInitiated) { SpeechCue.warm() }
         var greeted = false, failures = 0, language = setup.language
         // Only listening needs a lasting line. If it drops, the work goes on.
         while true {
-            let ears: any Listener = setup.server == nil ? RouterEars(key: key ?? "", model: setup.ears, language: language)
-                : PhoneEars(language: language) { [microphone] in microphone.lastLoud }
+            let ears = listener(language)
             self.ears = ears
             var opened = 0.0
             do {
-                // The recognizer is on this iPhone, so nothing has shown yet that the model answers.
+                // The recognizer may be on this iPhone, so nothing has shown yet that the model answers.
                 let first = !greeted
                 async let reached: Void = first ? reach() : ()
                 try await ears.open()
@@ -134,11 +130,26 @@ import Foundation
                     language = nil
                 } else if let fault = error as? FlightFault {
                     if !greeted || failures > 4 { mayRejoin = ears.mayRetry; throw fault }
-                } else if !greeted, failures > 1 { throw FlightFault.service(L("Couldn’t reach %@.", setup.service), by: setup.service) }
+                } else if !greeted, failures > 1 { throw FlightFault.silent(setup.server, error) }
                 onTrouble?("ears \(failures)")
                 try await Task.sleep(for: .milliseconds(200 * failures * failures))
             }
         }
+    }
+
+    /// What turns the owner's voice into words, as they chose.
+    private func listener(_ language: String?) -> any Listener {
+        if setup.streams, let model = setup.ears { return RouterEars(server: setup.server, key: key ?? "", model: model, language: language) }
+        let phone = PhoneEars(language: language) { [microphone] in microphone.lastLoud }
+        guard setup.ears != nil else { return phone }
+        return ServerEars(phone, missed: { [weak self] in Task { @MainActor in
+            self?.counters["ears-missed", default: 0] += 1
+            self?.onTrouble?("ears words")
+        } }, read: { [setup, key, http] sound in
+            let (reply, response) = try await http.data(for: setup.transcribe(sound, key: key, within: ServerEars.limit), delegate: Straight())
+            guard (response as? HTTPURLResponse)?.statusCode == 200, let text = OwnServer.heard(reply) else { throw URLError(.badServerResponse) }
+            return text
+        })
     }
 
     func close() {
@@ -577,9 +588,9 @@ import Foundation
                 let refusal = error as? Refusal
                 onTrouble?("hands \(refusal?.status ?? (error as NSError).code)")
                 // A setting it doesn't know is easily left out.
-                if let refusal, let next = setup.server?.after(refusal.status, refusal.words) {
+                if let refusal, let next = setup.server.after(refusal.status, refusal.words) {
                     setup.server = next
-                    if RouterSetup.own?.server?.base == next.base { RouterSetup.own?.server = next }
+                    if RouterSetup.own?.server.base == next.base { RouterSetup.own?.server = next }
                     if outcomes.isEmpty { continue }
                 }
                 // It has no room for a longer answer either.
@@ -589,9 +600,9 @@ import Foundation
                     return
                 }
                 let late = (error as? URLError)?.code == .timedOut
-                guard let pause = tries.pause(own: setup.server != nil, status: refusal?.status, after: refusal?.after, late: late, at: now) else {
+                guard let pause = tries.pause(own: !setup.server.market, status: refusal?.status, after: refusal?.after, late: late, at: now) else {
                     // A lost connection may come back with a new call on the same screen.
-                    mayRejoin = refusal == nil && !(late && setup.server != nil)
+                    mayRejoin = refusal == nil && !(late && !setup.server.market)
                     if mayRejoin {
                         lost = true
                         if gate.open {
@@ -796,7 +807,7 @@ import Foundation
     /// home would only have to do the work twice.
     private func first(_ request: URLRequest) async throws -> (URLSession.AsyncBytes, URLResponse) {
         let http = http
-        if setup.server != nil { return try await http.bytes(for: request, delegate: Straight()) }
+        if !setup.server.market { return try await http.bytes(for: request, delegate: Straight()) }
         #if DEBUG
         let meter = Meter { [weak self] note in Task { @MainActor in self?.timings.append(note) } }
         #else
@@ -813,19 +824,20 @@ import Foundation
         }
     }
 
-    /// The model answered at least once, or said that it can't be asked. Any
-    /// answer will do, since not every server has this list.
+    /// The server answered at least once. Any answer will do, since not every
+    /// server has this list. OpenRouter gives it to everyone, so there the key
+    /// itself is looked up. It also opens the connection before the first request.
     private func reach() async throws {
-        guard let server = setup.server else { return }
-        do { _ = try await http.data(for: setup.request("models", key: key, within: 8), delegate: Straight()) } catch {
+        let server = setup.server, response: URLResponse
+        do { response = try await http.data(for: setup.request(server.market ? "key" : "models", key: key, within: 8), delegate: Straight()).1 } catch {
             if error is CancellationError || (error as? URLError)?.code == .cancelled { throw CancellationError() }
             throw FlightFault.silent(server, error)
         }
+        if server.market, (response as? HTTPURLResponse)?.statusCode == 401 { throw FlightFault.declined(by: server.host, status: 401, words: "") }
     }
     /// What to tell the owner when it is no use asking again.
     private func refused(_ refusal: Refusal?, last error: Error) -> FlightFault {
-        guard let server = setup.server else { return refusal?.fault ?? FlightFault.service(L("Couldn’t reach OpenRouter."), by: "OpenRouter") }
-        return refusal.map { FlightFault.declined(by: server.host, status: $0.status, words: $0.words) } ?? .silent(server, error)
+        refusal.map { FlightFault.declined(by: setup.server.host, status: $0.status, words: $0.words) } ?? .silent(setup.server, error)
     }
 
     struct Refusal: Error {
@@ -833,29 +845,16 @@ import Foundation
         var words = ""
         /// Seconds the server asked to wait.
         var after: Double?
-        var fault: FlightFault {
-            switch status {
-            case 400: .service(L("The model turned down its settings. Look under Your AI, Advanced."), by: "OpenRouter")
-            case 401: .account(L("OpenRouter didn’t accept the saved key. Connect it again."), at: "OpenRouter")
-            case 404: .service(L("No service on OpenRouter runs this model with these settings."), by: "OpenRouter")
-            case 402: .service(L("Your OpenRouter credit has run out."), by: "OpenRouter")
-            case 403: .service(L("This OpenRouter key isn’t allowed to use the model."), by: "OpenRouter")
-            default: FlightFault.service(L("OpenRouter couldn’t do that step."), by: "OpenRouter").traced("HTTP \(status)")
-            }
-        }
     }
-    /// Opens the connection before the first request needs it.
+    /// A computer at home first loads the model, and then reads the manual once
+    /// for the whole call. Both can happen before the first sentence. Anywhere
+    /// else it would only cost money.
     private func warm() {
-        let http = http
-        guard let server = setup.server else {
-            let request = setup.request("key", key: key, within: 8)
-            Task.detached { _ = try? await http.data(for: request) }
-            return
-        }
-        // A computer at home first loads the model, and then reads the manual once
-        // for the whole call. Both can happen before the first sentence. Anywhere
-        // else it would only cost money.
+        let http = http, server = setup.server
         guard server.near else { return }
+        if setup.ears != nil, let hello = Optional(setup.transcribe(Data(count: 16_000), key: key, within: 60)) {
+            Task.detached { _ = try? await http.data(for: hello, delegate: Straight()) }
+        }
         var body = setup.body([["role": "user", "content": "Reply with OK."]], hands: hands, folds: capture?.pose?.folds == true)
         body["stream"] = false
         body[server.without.contains(.length) ? "max_completion_tokens" : "max_tokens"] = 1
@@ -918,10 +917,12 @@ final class RouterEars: Listener, @unchecked Sendable {
     private(set) var mayRetry = true
     /// It answered, and doesn't take these settings.
     private(set) var refused = false
+    private let server: OwnServer
 
-    init(key: String, model: RouterSetup.Ears, language: String? = nil) {
+    init(server: OwnServer, key: String, model: String, language: String? = nil) {
+        self.server = server
         let spoken = language.map { "&language_code=" + $0 } ?? ""
-        var request = URLRequest(url: URL(string: "wss://openrouter.ai/api/alpha/realtime?model=" + model.rawValue + Self.settings + spoken)!, timeoutInterval: 20)
+        var request = URLRequest(url: URL(string: "wss://openrouter.ai/api/alpha/realtime?model=" + model + Self.settings + spoken)!, timeoutInterval: 20)
         request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
         request.setValue("iOS Dive", forHTTPHeaderField: "X-Title")
         socket = session.webSocketTask(with: request)
@@ -932,7 +933,7 @@ final class RouterEars: Listener, @unchecked Sendable {
         while true {
             let event = try await receive()
             if event["message_type"] as? String == "session_started" { return }
-            if (event["message_type"] as? String ?? "").contains("error") { refused = true; throw FlightFault.service(L("OpenRouter turned down speech recognition."), by: "OpenRouter") }
+            if (event["message_type"] as? String ?? "").contains("error") { refused = true; throw FlightFault.declined(by: server.host, status: 400, words: OwnServer.reason((try? JSONSerialization.data(withJSONObject: event)) ?? Data())) }
         }
     }
     func send(_ sound: Data) {
@@ -965,13 +966,9 @@ final class RouterEars: Listener, @unchecked Sendable {
             }
         } catch {
             if error is CancellationError { throw error }
-            switch (socket.response as? HTTPURLResponse)?.statusCode {
-            case 401: mayRetry = false; throw GlideError.account(L("OpenRouter didn’t accept the saved key. Connect it again."))
-            case 402: mayRetry = false; throw FlightFault.service(L("Your OpenRouter credit is too low. A call needs about $1 to start."), by: "OpenRouter")
-            case 403: mayRetry = false; throw FlightFault.service(L("This OpenRouter key isn’t allowed to use live speech."), by: "OpenRouter")
-            case 429: throw FlightFault.service(L("OpenRouter is busy. Wait a minute and try again."), by: "OpenRouter")
-            default: throw error
-            }
+            guard let status = (socket.response as? HTTPURLResponse)?.statusCode, [401, 402, 403, 429].contains(status) else { throw error }
+            mayRetry = status == 429
+            throw FlightFault.declined(by: server.host, status: status, words: "")
         }
     }
     func close() {

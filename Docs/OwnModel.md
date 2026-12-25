@@ -2,7 +2,7 @@
 
 [简体中文](zh-Hans/OwnModel.md)
 
-This is what iOS Dive starts with and recommends. You type the address: a service online, or a model on a computer at home. No provider is filled in.
+This is what iOS Dive starts with and recommends. You type the address: OpenRouter, another service, or a computer at home. No provider is filled in. Then you pick from the models that server has, one to see and tap and, if you like, another one to listen.
 
 > This hasn't run on a real iPhone yet. The requests and the logic of a call have offline tests. [Checks](Checks.md) has the details.
 
@@ -10,21 +10,31 @@ This is what iOS Dive starts with and recommends. You type the address: a servic
 
 - A server that speaks OpenAI's chat format, so an address with `/chat/completions`.
 - A model that **sees pictures** and **uses tools** (tool or function calling). It needs both.
-- Your iPhone turns your voice into words itself, so there is no speech service to add. iOS may have to download your language once.
+- Nothing for listening. Your iPhone turns your voice into words itself. iOS may have to download your language once. A speech model on the server is optional.
 
 ## Fill it in
 
 After pairing and checking the connection, tap **Add your own model**. Change it later under Settings → Your AI.
 
-| Field | What goes in |
-|---|---|
-| Address | The base URL, such as `http://192.168.1.20:11434/v1`. `192.168.1.20:11434` is enough, and `http://` and `/v1` are added. The line below shows where requests really go |
-| Key | Only if the server asks for one. It stays in this iPhone's Keychain. Models at home rarely need it |
-| Model | Its exact name on that server. **Show list** reads the names from the server |
+1. **Address.** The base URL, such as `http://192.168.1.20:11434/v1`. `192.168.1.20:11434` is enough, and `http://` and `/v1` are added. For OpenRouter it is `https://openrouter.ai/api/v1`, or just `openrouter.ai`. The line below shows where requests really go.
+2. **Key.** Only if the server asks for one. It stays in this iPhone's Keychain and is only sent to this address. Models at home rarely need it.
+3. **Load the models.** The app asks the server what it has.
+4. **Tap a model.** The app tests it first and only then saves it. It sends a drawn keypad, not your screen, and asks for one tap on it. Only a hit shows that the model can do this. **Test the next 10** tries several, with one request each. **Use anyway** keeps one that failed.
 
-Then tap **Test and save**. The app sends a drawn keypad, not your screen, and asks for one tap on it. Only a hit shows that the model can do this. **Save anyway** keeps it if the test fails.
+**Is a model missing?** Not every server has a list, and some leave models out. Type the full name in the field above the list and tap **Add**. It is tested like the others and stays in the list, also after you load it again.
 
 If a server doesn't know a setting, the app words it differently or leaves it out, and remembers that.
+
+## Mix them as you like
+
+Settings → Your AI shows the server in use with these rows:
+
+- **Sees and taps.** Any model from the list, or one you added.
+- **Hears you.** **This iPhone** is recommended. It is the fastest, and the sound stays on the phone. You can also pick a speech model on the same server, for example if names are often misheard. The app then sends each sentence to `/audio/transcriptions` once you've finished it, and uses the words of the server instead. Commands such as “stop” and “Open Maps” still count at once, as the iPhone hears them. If the server takes longer than three seconds or fails, the words of the iPhone are used. A tap on a speech model tests it with a sentence in the voice of iOS.
+- **Advanced.** What is sent with each request.
+- **Other servers.** Add as many as you like and tap one to switch. Each keeps its own key, list and choices.
+
+On OpenRouter a few things are different, because we know what it can do. The models that Mobile Dive tested come first, with their time and price. Under **Hears you** there are also two Scribe models by ElevenLabs that listen while you talk. The page shows what is left on a key that has a limit, and what the last call cost.
 
 ## A model at home
 
@@ -52,6 +62,6 @@ Everything is under Settings → Your AI → Advanced.
 - **Slow.** Each step looks at a picture, so the model and the graphics card decide the speed. Choose smaller pictures or a smaller model, or turn thinking off.
 - **Turn thinking off.** Long thoughts can use up the whole answer, and then nothing happens. Servers word this differently, so put it in **Request JSON**. For the Qwen3 family on vLLM that is `{"chat_template_kwargs":{"enable_thinking":false}}`.
 - **Taps land beside the target.** Some models answer in pixels, others in thousandths. The test tells them apart, and you can choose yourself.
-- **Spoken language.** It follows your iPhone. Pick one if it hears you wrong.
+- **Spoken language.** It follows your iPhone. Pick one if it hears you wrong. A speech model gets the same choice.
 
 Nothing answers: [MD-77](Troubleshooting.md#md-77). It says no: [MD-78](Troubleshooting.md#md-78). It can't listen: [MD-79](Troubleshooting.md#md-79).

@@ -11,11 +11,12 @@ check() {
     swiftc -parse-as-library "$@" -o "$work/$name" && "$work/$name"
 }
 words=(iOS/App/{Words,SpeechCue,LaunchName,Channel}.swift)
-model=(iOS/App/{TypingLayout,FlightPolicy,PhoneMove,RouterSetup,RouterRequest,RouterModels,OwnServer,RouterReply}.swift)
+model=(iOS/App/{TypingLayout,FlightPolicy,PhoneMove,RouterSetup,RouterRequest,RouterModels,ModelList,OwnServer,RouterReply}.swift)
 running=()
 check policy "${words[@]}" iOS/App/{PilotAction,TypingLayout,FlightPolicy}.swift Tests/Flight/Policy.swift & running+=($!)
 check moves "${words[@]}" "${model[@]}" Tests/Flight/Moves.swift & running+=($!)
 check own "${words[@]}" "${model[@]}" iOS/App/SpeechTurn.swift Tests/Flight/Own.swift & running+=($!)
+check models "${words[@]}" "${model[@]}" iOS/App/{SpeechTurn,ServerEars,Brain}.swift Tests/Flight/Models.swift & running+=($!)
 check cues "${words[@]}" Tests/Flight/Cues.swift & running+=($!)
 check loops -swift-version 5 iOS/App/LoopWatch.swift Tests/Flight/Loops.swift & running+=($!)
 failed=0

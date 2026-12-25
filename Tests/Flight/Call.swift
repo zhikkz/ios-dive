@@ -18,7 +18,8 @@ import Foundation
     static func screen(_ seed: Int) -> [UInt8] { (0..<48 * 96).map { UInt8(($0 / 48 + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5) } }
     init(_ name: String, change: (inout RouterSetup) -> Void = { _ in }) {
         self.name = name
-        var setup = RouterSetup(hands: RouterSetup.Preset.balanced.model)
+        var setup = RouterSetup(hands: RouterModel.tested[1], server: .openRouter)
+        setup.ears = RouterSetup.live[0]
         change(&setup)
         call = RouterCall(setup: setup)
         Desk.all[name] = desk
@@ -42,7 +43,7 @@ import Foundation
         call.onStep = { [unowned self] _ in steps += 1 }
         var ready = false
         call.onConnected = { ready = true }
-        line = Task { RouterVault.next = name; do { try await call.connect(account: GlideAccount(), capture: capture, earlier: nil) } catch { if !(error is CancellationError) { said.append("ended: \(error)") } } }
+        line = Task { OwnVault.next = name; do { try await call.connect(account: GlideAccount(), capture: capture, earlier: nil) } catch { if !(error is CancellationError) { said.append("ended: \(error)") } } }
         await until("connected") { ready }
         // Until the screen counts as resting.
         await pause(0.2)
@@ -70,7 +71,7 @@ import Foundation
         let start = LinkBox.clock
         let scenes: [@MainActor () async -> Void] = [sends, asksToPaste, stops, begins, hums, resumes, circles, lull, echoes, instantly, language, tells,
                                                     stopsOverVoice, ownVoice, answers, changesMind, refuses, drops, badlyHeard, oneBreath, shares, hushes,
-                                                    ownServer, ownLearns, ownAway, ownSilent, ownRefuses,
+                                                    ownServer, ownWrites, ownDeaf, market, ownLearns, ownAway, ownSilent, ownRefuses,
                                                     ownNumbers, ownCut, ownThinks, ownLoads, ownStumbles, offline, television, stopsWithin, cutOff, holds, scrollsAboveKeys, films, cart, typesLong, scrollsOnce]
         await withTaskGroup(of: Void.self) { group in
             // They share one thread. All at once, a slow machine would fall behind their clocks.
@@ -99,10 +100,11 @@ import Foundation
         scene.check("two requests", scene.desk.turns == 2)
         scene.end()
     }
-    private static func own(_ name: String, _ address: String = "192.168.1.20:11434") -> Scene {
+    private static func own(_ name: String, _ address: String = "192.168.1.20:11434", change: @escaping (inout RouterSetup) -> Void = { _ in }) -> Scene {
         Scene(name) { setup in
             let server = try! OwnServer.read(address)
             setup = RouterSetup(hands: .own("seer", at: server), server: server)
+            change(&setup)
         }
     }
     /// A model at home gets each request once, however long it takes, and nobody else gets any.
@@ -121,6 +123,55 @@ import Foundation
         scene.check("warm", scene.desk.others.contains { $0.url.absoluteString.hasSuffix("/chat/completions") } && scene.call.spent == 0)
         scene.end()
     }
+    /// A speech model on the same server writes the sentence down. Commands and
+    /// stop words don't wait for it.
+    static func ownWrites() async {
+        let scene = own("ownWrites") { $0.ears = "whisper-1"; $0.language = "zh" }
+        scene.shows = { if case .open = $0 { Scene.screen(1) } else { nil } }
+        scene.desk.writes = { _ in "给妈妈发微信，说我到了。" }
+        scene.desk.writing = 0.3
+        scene.desk.answer = { turn, _ in turn == 0 ? [.say("发好了。")] : [.hang] }
+        await scene.start()
+        scene.desk.hear("给妈妈发威信说我到了", final: true)
+        await scene.until("the answer") { scene.said == ["发好了。"] }
+        scene.check("the better words", scene.desk.request(0).contains("给妈妈发微信，说我到了。") && !scene.desk.request(0).contains("威信"))
+        let sent = scene.desk.others.filter { $0.url.path.hasSuffix("/audio/transcriptions") }
+        scene.check("to the same server with its key", !sent.isEmpty && sent.allSatisfy { $0.url.absoluteString == "http://192.168.1.20:11434/v1/audio/transcriptions" && $0.key == "ownWrites" })
+        let before = LinkBox.clock
+        scene.desk.hear("打开地图", final: true)
+        await scene.until("the app") { scene.gestures == [.open("地图")] }
+        scene.check("at once", LinkBox.clock - before < 0.25 && scene.desk.others.filter { $0.url.path.hasSuffix("/audio/transcriptions") }.count == sent.count)
+        scene.end()
+    }
+    /// That model isn't there. The words of the iPhone count, and the report says so.
+    static func ownDeaf() async {
+        let scene = own("ownDeaf") { $0.ears = "gone" }
+        var trouble = [String]()
+        scene.call.onTrouble = { trouble.append($0) }
+        scene.desk.answer = { _, _ in [.say("晴天。")] }
+        await scene.start()
+        scene.desk.hear("帮我看看明天的天气", final: true)
+        await scene.until("the answer") { scene.said == ["晴天。"] }
+        scene.check("the words of the iPhone", scene.desk.request(0).contains("帮我看看明天的天气") && trouble == ["ears words"] && scene.call.counters["ears-missed"] == 1)
+        scene.end()
+    }
+    /// OpenRouter with the recognizer of the iPhone: no sound goes there, and a
+    /// wrong key ends the call before it starts.
+    static func market() async {
+        let scene = Scene("market") { $0.ears = nil }
+        await scene.start()
+        scene.desk.hear("现在几点", final: true)
+        await scene.until("the answer") { scene.said == ["Done."] }
+        scene.check("nothing listens there", scene.desk.addresses.isEmpty && scene.desk.others.map(\.url.absoluteString) == ["https://openrouter.ai/api/v1/key"])
+        scene.check("its own settings", scene.desk.asked[0]["provider"] != nil && scene.desk.asked[0]["usage"] != nil)
+        scene.end()
+        let shut = Scene("market shut") { $0.ears = nil }
+        shut.desk.turnsAway = true
+        do { OwnVault.next = "market shut"; try await shut.call.connect(account: GlideAccount(), capture: shut.capture, earlier: nil); shut.check("ends", false) } catch {
+            shut.check("\(error)", (error as? FlightFault)?.code == 78 && shut.desk.asked.isEmpty)
+        }
+        shut.call.close()
+    }
     /// A setting it doesn't know is left out from then on.
     static func ownLearns() async {
         let scene = own("ownLearns", "https://api.example.com")
@@ -137,7 +188,7 @@ import Foundation
         let scene = own("ownAway")
         scene.desk.away = true
         let ears = PhoneCapture()
-        do { RouterVault.next = "ownAway"; try await scene.call.connect(account: GlideAccount(), capture: ears, earlier: nil); scene.check("ends", false) } catch {
+        do { OwnVault.next = "ownAway"; try await scene.call.connect(account: GlideAccount(), capture: ears, earlier: nil); scene.check("ends", false) } catch {
             let fault = error as? FlightFault
             scene.check("\(error)", fault?.code == 77 && fault?.message.contains("192.168.1.20:11434") == true && fault?.trace?.contains("192") == false && fault?.title.contains("192") == false)
         }

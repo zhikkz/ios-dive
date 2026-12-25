@@ -4,7 +4,7 @@ Every problem in iOS Dive has a code such as **MD-31**. The app shows what happe
 
 ## Try these first
 
-1. Join Wi-Fi, keep the iPhone unlocked and stay in iOS Dive.
+1. Join Wi-Fi, keep the iPhone unlocked and stay in iOS Dive. [No Wi-Fi around?](#without-wi-fi)
 2. Disconnect other VPNs, or [let iOS Dive share yours](#keep-your-own-vpn).
 3. Restart the iPhone and unlock it. This restarts the iOS service iOS Dive connects to.
 4. Tap **Check connection**, then **Test one tap**. Both work without a ChatGPT account.
@@ -18,6 +18,15 @@ Developer Mode is in Settings → Privacy & Security, near the bottom. If it isn
 3. Turn on Developer Mode, restart, unlock and confirm. Then pair again.
 
 One other project [reports](https://github.com/barismd/BariStore/blob/main/docs/pairing.md) that waiting to pair makes the switch appear. We haven’t confirmed it on a phone that has never used Xcode. If it doesn’t appear, connecting the iPhone to a Mac with Xcode once is the known way. Tell us which one worked for you.
+
+## Without Wi-Fi
+
+Only pairing needs Wi-Fi, once. The hotspot of another phone counts, and it doesn’t need internet access. After that:
+
+1. **Setup.** If Apple’s control files are missing, the app asks before it downloads 20.5 MB over cellular ([MD-41](#md-41)). They stay on the phone.
+2. **Connecting.** iOS doesn’t offer its controls while cellular is the only network. When the app asks, turn on Airplane Mode, wait until it says that controls are connected, and turn it off again. The connection made that way goes on working over cellular.
+
+This is needed again each time a call starts without Wi-Fi, because the connection ends with the call. We haven’t tried this on a real phone yet. If it stops at a certain point, the report shows where.
 
 ## Keep your own VPN
 
@@ -325,12 +334,14 @@ Developer Mode normally appears after a phone has been used with Xcode. On iOS 2
 
 ### MD-41
 
-**Join Wi-Fi**
+**Download over cellular?**
 
-Setup downloads 20.5 MB and needs Wi-Fi once. You can use cellular afterward.
+There’s no Wi-Fi right now. Setup has to download 20.5 MB and only uses cellular when you say so.
 
-1. Join a Wi-Fi network with internet access.
-2. Tap Try again.
+1. Turn off Airplane Mode if it’s on.
+2. Tap Try again to use cellular, or join Wi-Fi first.
+
+The files stay on this iPhone. iOS can need them again after a restart, and then nothing is downloaded a second time. Apple still has to approve them each time, which takes a few kilobytes.
 
 ### MD-42
 
@@ -338,7 +349,7 @@ Setup downloads 20.5 MB and needs Wi-Fi once. You can use cellular afterward.
 
 iOS Dive couldn’t get Apple’s control files from GitHub or its backup, jsDelivr. Finished files are kept.
 
-1. Check that this Wi-Fi has internet access.
+1. Check your internet connection.
 2. If your network blocks both sites, connect your usual VPN and tap Try again. The download runs before the local VPN starts.
 
 iOS Dive tries GitHub, then two jsDelivr addresses, twice each. It continues a partial download instead of starting over and checks each file against a digest built into the app.
@@ -376,7 +387,7 @@ The phone stopped before iOS Dive could ask Apple to approve the control files.
 
 Apple has to approve the control files for this iPhone, and its signing server didn’t answer.
 
-1. Check that this Wi-Fi has internet access.
+1. Check your internet connection.
 2. Turn off content filters or DNS blockers. They often block gs.apple.com.
 3. Tap Try again.
 
@@ -425,7 +436,7 @@ Apple’s control files are installed, but the controls aren’t running.
 
 iOS didn’t say whether the control files are already there, so iOS Dive left everything alone.
 
-1. Keep the phone unlocked, stay on Wi-Fi and tap Try again.
+1. Keep the phone unlocked and tap Try again.
 2. If it fails twice, restart your iPhone.
 
 ### MD-52
@@ -597,10 +608,12 @@ The server answered, but refused the request. The app shows what it said. The re
 
 **Speech recognition isn’t ready**
 
-With your own model, this iPhone turns your speech into words. iOS didn’t have what it needs for that.
+With your own model, this iPhone notices when you speak. iOS didn’t have what it needs for that.
 
 1. Connect to the internet once, so iOS can download your language.
 2. Pick another one under Settings → Your AI → Advanced → Spoken language.
-3. If that doesn’t help, choose OpenRouter or Skydive under Your AI. They don’t need it.
+3. If that doesn’t help, choose Skydive under Your AI. With OpenRouter you can also pick Scribe under Hears you. They don’t need it.
+
+A speech model on your server only writes down sentences the iPhone has noticed, so it needs this too.
 
 <!-- Changed for iOS Dive. See NOTICE. -->

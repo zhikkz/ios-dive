@@ -9,9 +9,8 @@ struct FlightGuide: View {
     @ObservedObject var device: FlightModel
     let finish: () -> Void
     let test: () -> Void
-    /// Opens the page for the owner's own model, and the one about OpenRouter.
+    /// Opens the page for the owner's own model.
     let own: () -> Void
-    let router: () -> Void
     let agent: () -> Void
     @Environment(\.accessibilityReduceMotion) private var reduced
     @Environment(\.dynamicTypeSize) private var type
@@ -60,8 +59,7 @@ struct FlightGuide: View {
         }
         if verified {
             return switch model.brain {
-            case .own: L("Last step: enter the address of the model that should run your iPhone.")
-            case .mix: L("Connect OpenRouter to use your own models.")
+            case .own: L("Last step: enter the address of the server whose models should run your iPhone.")
             case .skydive: L("Connect ChatGPT to use Skydive.")
             case .agent: L("Last step: pair with the server your agents connect to.")
             }
@@ -77,7 +75,7 @@ struct FlightGuide: View {
         if offer { return L("20.5 MB from GitHub or jsDelivr, over cellular if there’s no Wi-Fi. Apple receives device details to approve setup.") }
         if verified && !model.signedIn {
             if model.brain == .agent { return L("Agents never reach this iPhone directly. It calls your server, and only during a session you start.") }
-            return model.brain == .own ? L("Any server that speaks OpenAI’s chat format, online or on your own network.") : L("Independent app. Sign-in may say Codex.")
+            return model.brain == .own ? L("Any server that speaks OpenAI’s chat format: OpenRouter, another service or a computer at home.") : L("Independent app. Sign-in may say Codex.")
         }
         if complete { return L("You’ll approve the mic and screen before each call.") }
         return (LocalRoute.borrowed ? L("Connects through LocalDevVPN. ") : L("Uses a local VPN, which may disconnect yours. ")) + files
@@ -248,13 +246,11 @@ struct FlightGuide: View {
     @ViewBuilder private var accounts: some View {
         switch model.brain {
         case .own: button("Add your own model", "connect", action: own)
-        case .mix: button("Connect OpenRouter", "connect", action: router)
         case .skydive: button("Connect ChatGPT", "connect") { model.signIn() }
         case .agent: button("Pair your server", "connect", action: agent)
         }
         Menu {
             if model.brain != .own { Button("Your own model", systemImage: "network", action: own) }
-            if model.brain != .mix { Button("OpenRouter", systemImage: "arrow.triangle.branch", action: router) }
             if model.brain != .skydive { Button("Skydive with ChatGPT", systemImage: "person.fill") { model.signIn(.skydive) } }
             if model.brain != .agent { Button("Cloud agent (MCP)", systemImage: "server.rack", action: agent) }
         } label: {

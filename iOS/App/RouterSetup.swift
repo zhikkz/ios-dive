@@ -57,20 +57,26 @@ struct RouterTuning: Codable, Equatable, Sendable {
     }
 }
 
-/// What listens, what acts and how eager both are.
+/// A server its owner chose, which of its models act and listen, and how eager
+/// both are.
 struct RouterSetup: Codable, Equatable, Sendable {
-    enum Ears: String, Codable, CaseIterable, Identifiable, Sendable {
-        case scribe3 = "elevenlabs/scribe-v3-live", scribe2 = "elevenlabs/scribe-v2-realtime"
-        var id: String { rawValue }
-        var name: String { self == .scribe3 ? "Scribe v3 Live" : "Scribe v2 Realtime" }
-        /// v3 also says how likely it is that the owner has finished.
-        var foresees: Bool { self == .scribe3 }
+    /// These hear every word as it is spoken, over a line of their own. Only
+    /// OpenRouter has them. The first also says how likely it is that the owner
+    /// has finished.
+    static let live = ["elevenlabs/scribe-v3-live", "elevenlabs/scribe-v2-realtime"]
+    /// A speech model's name without its maker.
+    static func title(_ ears: String) -> String {
+        guard let place = live.firstIndex(of: ears) else { return ears.split(separator: "/").last.map(String.init) ?? ears }
+        return ["Scribe v3 Live", "Scribe v2 Realtime"][place]
     }
+    /// Sees and taps.
     var hands: RouterModel
-    /// The owner's own server. Nil means OpenRouter. With one, this iPhone turns
-    /// speech into words by itself.
-    var server: OwnServer?
-    var ears = Ears.scribe3
+    var server: OwnServer
+    /// The model on this server that turns speech into words. Nil is the recognizer
+    /// of this iPhone, and then no sound is sent anywhere.
+    var ears: String?
+    /// It does so while the owner is still talking.
+    var streams: Bool { server.market && ears.map(Self.live.contains) == true }
     /// Think as soon as the owner seems to have finished, and open a named app
     /// while they are still talking.
     var eager = true
@@ -85,13 +91,45 @@ struct RouterSetup: Codable, Equatable, Sendable {
     /// The language its owner speaks, such as "zh". Nil lets the recognizer tell,
     /// which also takes two languages in one sentence.
     var language: String?
-    init(hands: RouterModel, server: OwnServer? = nil) { self.hands = hands; self.server = server }
+    init(hands: RouterModel, server: OwnServer) { self.hands = hands; self.server = server }
+
+    private enum CodingKeys: String, CodingKey { case hands, server, ears = "hears", eager, instant, tuned, language, former = "ears" }
+    init(from decoder: Decoder) throws {
+        let box = try decoder.container(keyedBy: CodingKeys.self)
+        hands = try box.decode(RouterModel.self, forKey: .hands)
+        // An earlier version left the server out for OpenRouter. With one, it
+        // named a speech service all the same, and never used it.
+        let given = try box.decodeIfPresent(OwnServer.self, forKey: .server)
+        server = given ?? .openRouter
+        ears = try box.decodeIfPresent(String.self, forKey: given == nil ? .former : .ears)
+        eager = try box.decodeIfPresent(Bool.self, forKey: .eager) ?? true
+        instant = try box.decodeIfPresent(Bool.self, forKey: .instant) ?? true
+        tuned = try box.decodeIfPresent(RouterTuning.self, forKey: .tuned)
+        language = try box.decodeIfPresent(String.self, forKey: .language)
+    }
+    func encode(to encoder: Encoder) throws {
+        var box = encoder.container(keyedBy: CodingKeys.self)
+        try box.encode(hands, forKey: .hands)
+        try box.encode(server, forKey: .server)
+        try box.encodeIfPresent(ears, forKey: .ears)
+        try box.encode(eager, forKey: .eager)
+        try box.encode(instant, forKey: .instant)
+        try box.encodeIfPresent(tuned, forKey: .tuned)
+        try box.encodeIfPresent(language, forKey: .language)
+    }
+    /// The same settings for another model. How its taps count is its own.
+    func with(_ hands: RouterModel) -> Self {
+        var next = self
+        if hands.id != self.hands.id { next.tuning.pixels = nil }
+        next.hands = hands
+        return next
+    }
     /// How many of the settings under Advanced its owner has changed.
     var changes: Int { tuning.changes + (eager ? 0 : 1) + (instant ? 0 : 1) + (language == nil ? 0 : 1) }
 
     /// Everything in a request but its words, picture and tools.
     func options(for hands: RouterModel) -> [String: Any] {
-        if let server { return options(for: hands, at: server) }
+        guard server.market else { return plain(for: hands) }
         var body: [String: Any] = [
             "model": hands.id, "stream": true, "temperature": tuning.temperature ?? 0, "max_tokens": 1200, "tool_choice": "auto",
             "provider": ["sort": "latency", "data_collection": "deny"], "usage": ["include": true],
@@ -113,7 +151,7 @@ struct RouterSetup: Codable, Equatable, Sendable {
         return body
     }
     /// Only what every server knows. An owner can add the rest as JSON.
-    private func options(for hands: RouterModel, at server: OwnServer) -> [String: Any] {
+    private func plain(for hands: RouterModel) -> [String: Any] {
         var body: [String: Any] = ["model": hands.id, "stream": true]
         if let temperature = tuning.temperature { body["temperature"] = temperature } else if !server.without.contains(.temperature) { body["temperature"] = 0 }
         if !server.without.contains(.choice) { body["tool_choice"] = "auto" }
@@ -128,39 +166,47 @@ struct RouterSetup: Codable, Equatable, Sendable {
         return body
     }
 
-    private static let slot = "router-setup"
-    @MainActor private static var kept: Self?
-    @MainActor static var saved: Self {
+    // MARK: Kept on this phone
+
+    private static let slot = "own-setups", single = "own-setup", market = "router-setup"
+    /// Every server its owner entered. The first one is in use.
+    @MainActor static var known: [Self] {
         get {
-            if let kept { return kept }
-            let read = UserDefaults.standard.data(forKey: slot).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }.map { setup in
+            func read<Kept: Decodable>(_ slot: String) -> Kept? { UserDefaults.standard.data(forKey: slot).flatMap { try? JSONDecoder().decode(Kept.self, from: $0) } }
+            let list: [Self] = read(slot) ?? (read(single) as Self?).map { [$0] } ?? []
+            return list.map { setup in
                 // Tested models keep the settings this version of the app ships.
-                var setup = setup
-                if let known = RouterModel.tested.first(where: { $0.id == setup.hands.id }) { setup.hands = known }
+                guard setup.server.market, let known = RouterModel.tested.first(where: { $0.id == setup.hands.id }) else { return setup }
+                var setup = setup, hands = known
+                hands.pixels = setup.hands.pixels
+                setup.hands = hands
                 return setup
-            } ?? Self(hands: Preset.balanced.model)
-            kept = read
-            return read
+            }
         }
         set {
-            kept = newValue
-            UserDefaults.standard.set(try? JSONEncoder().encode(newValue), forKey: slot)
+            UserDefaults.standard.set(newValue.isEmpty ? nil : try? JSONEncoder().encode(newValue), forKey: slot)
+            UserDefaults.standard.removeObject(forKey: single)
         }
     }
-
-    private static let ownSlot = "own-setup"
-    /// The model at an address its owner gave, once there is one.
+    /// The one in use. Another address goes in front of those before it.
     @MainActor static var own: Self? {
-        get { UserDefaults.standard.data(forKey: ownSlot).flatMap { try? JSONDecoder().decode(Self.self, from: $0) }.flatMap { $0.server == nil ? nil : $0 } }
-        set { UserDefaults.standard.set(newValue.flatMap { try? JSONEncoder().encode($0) }, forKey: ownSlot) }
+        get { known.first }
+        set { if let newValue { known = [newValue] + known.filter { $0.server.base != newValue.server.base } } else { known = [] } }
     }
-
-    /// Three places between fast and careful.
-    enum Preset: Int, CaseIterable, Identifiable, Sendable {
-        case fastest, balanced, careful
-        var id: Int { rawValue }
+    /// What an earlier version kept for OpenRouter, apart from the owner's own server.
+    @MainActor static func former() -> Self {
+        UserDefaults.standard.data(forKey: market).flatMap { try? JSONDecoder().decode(Self.self, from: $0) } ?? {
+            var setup = Self(hands: RouterModel.tested[1], server: .openRouter)
+            setup.ears = live[0]
+            return setup
+        }()
     }
-    var preset: Preset? { Preset.allCases.first { $0.model.id == hands.id } }
+    /// Puts that next to the others, in front if it was the one in use.
+    @MainActor static func adopt(_ former: Self, first: Bool) {
+        if !known.contains(where: { $0.server.base == former.server.base }) { known = first ? [former] + known : known + [former] }
+        else if first, let same = known.first(where: { $0.server.base == former.server.base }) { own = same }
+        UserDefaults.standard.removeObject(forKey: market)
+    }
 }
 
 /// The last call, in numbers only. Shown to its owner, kept on this phone.
@@ -188,65 +234,4 @@ struct RouterTally: Codable, Equatable, Sendable {
 final class Straight: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
     func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest,
                     completionHandler: @escaping (URLRequest?) -> Void) { completionHandler(nil) }
-}
-
-/// OpenRouter's public list and the owner's own balance.
-enum RouterCatalog {
-    static func models() async throws -> [RouterModel] {
-        let (data, _) = try await URLSession(configuration: .ephemeral).data(from: URL(string: "https://openrouter.ai/api/v1/models")!)
-        return read(data)
-    }
-    /// The names a server of the owner's own offers. Not every server has a list.
-    static func names(at server: OwnServer, key: String?) async throws -> [String] {
-        var request = URLRequest(url: server.address("models"), timeoutInterval: 10)
-        if let key, !key.isEmpty { request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization") }
-        let (data, response) = try await URLSession(configuration: .ephemeral).data(for: request, delegate: Straight())
-        let status = (response as? HTTPURLResponse)?.statusCode ?? 0
-        if [404, 405, 501].contains(status) { return [] }
-        guard status == 200 else { throw RouterReply.Broken(status: status, words: OwnServer.reason(data)) }
-        return OwnServer.models(data)
-    }
-    /// Only models that can see a picture and answer with steps.
-    static func read(_ data: Data) -> [RouterModel] {
-        let all = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [[String: Any]] ?? []
-        return all.compactMap { entry in
-            guard let id = entry["id"] as? String, !id.contains(":"), !id.hasPrefix("~"), !id.hasPrefix("openrouter/"),
-                  let shape = entry["architecture"] as? [String: Any],
-                  (shape["input_modalities"] as? [String])?.contains("image") == true, (shape["output_modalities"] as? [String])?.contains("text") == true,
-                  (entry["supported_parameters"] as? [String])?.contains("tools") == true else { return nil }
-            if let known = RouterModel.tested.first(where: { $0.id == id }) { return known }
-            let full = entry["name"] as? String ?? id, parts = full.split(separator: ":", maxSplits: 1).map { $0.trimmingCharacters(in: .whitespaces) }
-            let price = entry["pricing"] as? [String: Any]
-            func cost(_ key: String) -> Double { Double(price?[key] as? String ?? "") ?? 0 }
-            let thought = entry["reasoning"] as? [String: Any], efforts = thought?["supported_efforts"] as? [String] ?? []
-            let calm = thought == nil ? nil : thought?["mandatory"] as? Bool == true
-                ? ["minimal", "low", "medium"].first(where: efforts.contains).map { "{\"effort\":\"\($0)\"}" } : #"{"enabled":false}"#
-            // About seven steps a request, 3,000 tokens in and 70 out each.
-            let cents = 10 * 7 * (3000 * cost("prompt") + 70 * cost("completion")) * 100
-            return RouterModel(id: id, name: parts.last ?? id, maker: parts.count > 1 ? parts[0] : id.split(separator: "/").first.map { $0.capitalized } ?? "",
-                               pixels: RouterModel.counted(id), chains: id.hasPrefix("openai/") ? true : nil, reasoning: calm, cents: cents > 0 ? cents : nil)
-        }
-    }
-    /// A model by its full name on OpenRouter. The part after a colon, such as
-    /// `:nitro`, picks how it runs, and the list leaves it out.
-    static func find(_ id: String, in list: [RouterModel]) -> RouterModel? {
-        let plain = id.split(separator: ":").first.map(String.init) ?? id
-        guard var found = list.first(where: { $0.id == plain }) else { return nil }
-        if plain != id { found = RouterModel(id: id, name: "\(found.name) (\(id.dropFirst(plain.count + 1)))", maker: found.maker, pixels: found.pixels, chains: found.chains, reasoning: found.reasoning) }
-        return found
-    }
-    /// What is left on the key, in dollars. Nil when it has no limit.
-    static func credit() async -> Double? {
-        guard let key = RouterVault.read(), let (data, _) = try? await about(key),
-              let body = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["data"] as? [String: Any] else { return nil }
-        return body["limit_remaining"] as? Double
-    }
-    static func accepts(_ key: String) async throws -> Bool {
-        (try await about(key).1 as? HTTPURLResponse)?.statusCode == 200
-    }
-    private static func about(_ key: String) async throws -> (Data, URLResponse) {
-        var request = URLRequest(url: URL(string: "https://openrouter.ai/api/v1/key")!, timeoutInterval: 10)
-        request.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
-        return try await URLSession(configuration: .ephemeral).data(for: request)
-    }
 }

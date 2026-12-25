@@ -1,7 +1,8 @@
 import Foundation
 
 /// A model its owner runs or pays for directly: any address that speaks OpenAI's
-/// chat format, also on the home network. The key isn't kept here.
+/// chat format, also on the home network, and OpenRouter like any other. The key
+/// isn't kept here.
 struct OwnServer: Codable, Equatable, Sendable {
     /// Up to the version, such as http://192.168.1.20:11434/v1
     let base: URL
@@ -15,6 +16,10 @@ struct OwnServer: Codable, Equatable, Sendable {
         case choice = "tool_choice"
     }
 
+    static let openRouter = Self(base: URL(string: "https://openrouter.ai/api/v1")!)
+    /// OpenRouter passes requests on to many companies. It has prices, settings
+    /// for that and speech that listens live, which other servers don't know.
+    var market: Bool { base.host == "openrouter.ai" }
     /// With its port, as its owner knows it.
     var host: String {
         let name = base.host ?? "", shown = name.contains(":") && !name.hasPrefix("[") ? "[\(name)]" : name
@@ -65,6 +70,8 @@ struct OwnServer: Codable, Equatable, Sendable {
         parts.scheme = scheme
         parts.host = host
         parts.percentEncodedPath = path.isEmpty ? "/v1" : path
+        // Its site is at the same address, so its own path is easily left out.
+        if host == "openrouter.ai", ["", "/v1", "/api"].contains(path.lowercased()) { parts.percentEncodedPath = "/api/v1" }
         guard let base = parts.url else { throw Wrong.unreadable }
         return Self(base: base)
     }
@@ -121,7 +128,7 @@ struct OwnServer: Codable, Equatable, Sendable {
     /// This server without what it just turned down. Nil when its answer names
     /// nothing we could leave out.
     func after(_ status: Int, _ words: String) -> Self? {
-        guard [400, 422].contains(status) else { return nil }
+        guard !market, [400, 422].contains(status) else { return nil }
         let words = words.lowercased()
         var next = self
         if words.contains("max_tokens") || words.contains("max_completion_tokens") { next.without.insert(.length) }
@@ -149,12 +156,18 @@ struct OwnServer: Codable, Equatable, Sendable {
         }
         return String((find(body) ?? "").trimmingCharacters(in: .whitespacesAndNewlines).prefix(200))
     }
-    /// The models a server offers, without those that can't look at a screen.
-    static func models(_ reply: Data) -> [String] {
-        let body = try? JSONSerialization.jsonObject(with: reply)
-        let list = (body as? [String: Any])?["data"] as? [[String: Any]] ?? body as? [[String: Any]] ?? []
-        let other = ["embed", "whisper", "tts", "rerank", "moderation", "dall-e", "transcribe"]
-        return list.compactMap { $0["id"] as? String }.filter { id in !other.contains { id.lowercased().contains($0) } }.sorted()
+    /// What a speech model heard. Some write down what else they noticed, such as
+    /// the language or the mood, in marks around it.
+    static func heard(_ reply: Data) -> String? {
+        let text: String
+        if let body = try? JSONSerialization.jsonObject(with: reply) {
+            guard let words = (body as? [String: Any])?["text"] as? String else { return nil }
+            text = words
+        } else {
+            text = String(decoding: reply, as: UTF8.self)
+            guard !text.hasPrefix("<!"), !text.lowercased().hasPrefix("<html") else { return nil }
+        }
+        return text.replacingOccurrences(of: #"<\|[^|]*\|>"#, with: "", options: .regularExpression).trimmingCharacters(in: .whitespacesAndNewlines)
     }
 }
 
