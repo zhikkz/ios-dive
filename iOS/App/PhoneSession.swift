@@ -237,18 +237,14 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
         let local=try await offer(way,relayed:proxy != nil)
         let theirs=try await answer(local.sdp)
         try Task.checkCancellation()
-        var sdp=theirs
+        var sdp=theirs, spots=[CallWay.Spot]()
         if let proxy,let door=CallWay.door(in:theirs),let relay=CallRelay(to:door,through:proxy) {
             self.relay=relay
-            sdp=CallWay.answer(theirs,relay:relay.port,at:CallWay.addresses(in:local.sdp),alone:way == .proxy) ?? theirs
+            spots=CallWay.spots(in:theirs,relay:relay.port,at:CallWay.addresses(in:local.sdp))
+            if way == .proxy,!spots.isEmpty {sdp=CallWay.answer(theirs,only:spots);spots=[]}
         }
         try await local.peer.setRemoteDescription(RTCSessionDescription(type:.answer,sdp:sdp))
-        let began=now
-        while local.channel.readyState == .connecting {
-            let linked=[.connected,.completed].contains(local.peer.iceConnectionState)
-            guard now-began<CallWay.patience(linked:linked,last:last) else {break}
-            try await Task.sleep(for:.milliseconds(25))
-        }
+        try await way.open(local.channel,of:local.peer,spots:spots,last:last)
         try Task.checkCancellation()
         return (local,await way.note(local.peer,answer:theirs,relay:relay))
     }
@@ -270,12 +266,12 @@ private final class LiveEvents: NSObject, RTCDataChannelDelegate {
                 try await account.answer($0,width:w,height:h,folds:capture.pose?.folds == true,earlier:earlier)
             }
             notes.append(note)
+            onWay?(note) // At once: the next way may throw.
             if local.channel.readyState == .open {reached=local;CallWay.worked=way}
         }
         guard let local=reached else {
-            throw FlightFault.unreached(through:tunnel || proxy != nil).traced(notes.joined(separator:" | "))
+            throw FlightFault.unreached(through:tunnel || proxy?.here == true).traced(notes.joined(separator:" | "))
         }
-        notes.forEach {onWay?($0)}
         let pc=local.peer
         let params=local.screen.sender.parameters
         params.degradationPreference=NSNumber(value:RTCDegradationPreference.maintainResolution.rawValue)

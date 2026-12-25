@@ -15,6 +15,22 @@ extension CallWay {
         return options
     }
 
+    /// Waits until the call is open, or until this way has had its time.
+    /// `spots` lead to the relay and join in when nothing else got through.
+    func open(_ channel: RTCDataChannel, of peer: RTCPeerConnection, spots: [Spot], last: Bool) async throws {
+        let began = ProcessInfo.processInfo.systemUptime
+        var spots = spots
+        while channel.readyState == .connecting {
+            let linked = [.connected, .completed].contains(peer.iceConnectionState), spent = ProcessInfo.processInfo.systemUptime - began
+            guard spent < Self.patience(linked: linked, last: last) else { return }
+            if !linked, spent >= Self.lead, !spots.isEmpty {
+                for spot in spots { peer.add(RTCIceCandidate(sdp: spot.line, sdpMLineIndex: Int32(spot.section), sdpMid: spot.mid)) { _ in } }
+                spots = []
+            }
+            try await Task.sleep(for: .milliseconds(25))
+        }
+    }
+
     /// How the attempt went, without addresses.
     func note(_ peer: RTCPeerConnection, answer: String, relay: CallRelay?) async -> String {
         let ice = switch peer.iceConnectionState {

@@ -26,10 +26,17 @@ enum CallWay: String, Sendable {
     /// for a network that lets nothing through.
     static func patience(linked: Bool, last: Bool) -> Double { linked || last ? 15 : 7 }
 
+    /// Seconds a VPN has for the call before the proxy joins in. A call through
+    /// a proxy waits for every lost packet, so it is only for where the VPN fails.
+    static let lead = 1.5
+
     /// A server and its port. Never for the report.
     struct Door: Equatable, Sendable {
         let host: String, port: UInt16
         var socks = false
+        /// Whether it runs on this iPhone, as a VPN app's proxy does. Another
+        /// one is set for the Wi-Fi network.
+        var here: Bool { host.lowercased() == "localhost" || host == "::1" || host.hasPrefix("127.") }
     }
 
     // MARK: What the two sides offer
@@ -70,29 +77,46 @@ enum CallWay: String, Sendable {
         }
         return all.isEmpty ? "nothing" : all.prefix(6).joined(separator: ", ")
     }
-    /// The answer with our own relay as another place to connect to. `alone`
-    /// leaves out every other. Nil if OpenAI didn't offer TCP.
-    static func answer(_ sdp: String, relay port: UInt16, at addresses: [String], alone: Bool) -> String? {
-        var added = false
-        var result = [String]()
-        var section = false // Whether this part of the answer has it already.
-        for line in lines(sdp) {
-            if line.hasPrefix("m=") { section = false }
-            guard let parts = fields(line) else { result.append(String(line)); continue }
-            if !alone { result.append(String(line)) }
-            guard !section, listens(parts), let rank = UInt32(parts[3]) else { continue }
-            section = true
+    /// Our own relay as a place to connect to.
+    struct Spot: Equatable {
+        let line: String, section: Int
+        var mid: String?
+    }
+    /// One for each address, in every part of the answer that offers TCP.
+    ///
+    /// WebRTC compares what networks cost before anything else, and the way to
+    /// the relay costs nothing, a VPN 50. So the relay says that it is dear.
+    static func spots(in answer: String, relay port: UInt16, at addresses: [String]) -> [Spot] {
+        var found = [Spot](), section = -1, start = 0, mid: String?
+        for line in lines(answer) {
+            if line.hasPrefix("m=") { section += 1; start = found.count; mid = nil }
+            // Before or after the places.
+            if line.hasPrefix("a=mid:") {
+                mid = String(line.dropFirst(6))
+                for index in start..<found.count { found[index].mid = mid }
+            }
+            guard section >= 0, found.count == start, let parts = fields(line), listens(parts), let rank = Int(parts[3]) else { continue }
             for (index, address) in addresses.prefix(6).enumerated() {
                 var next = parts.map(String.init)
-                next[0] = "a=candidate:7\(index)\(port)"
-                next[3] = String(max(1, rank &- 1000 &- UInt32(index)))
+                next[0] = "candidate:7\(index)\(port)"
+                next[3] = String(max(1, rank - 1000 - index))
                 next[4] = address
                 next[5] = String(port)
-                result.append(next.joined(separator: " "))
-                added = true
+                found.append(Spot(line: (next + ["network-cost", "999"]).joined(separator: " "), section: section, mid: mid))
             }
         }
-        return added ? result.joined(separator: "\r\n") + "\r\n" : nil
+        return found
+    }
+    /// The answer with nothing but these places to connect to.
+    static func answer(_ sdp: String, only spots: [Spot]) -> String {
+        var result = [String](), section = -1
+        func close() { result += spots.filter { $0.section == section }.map { "a=" + $0.line } }
+        for line in lines(sdp) where !line.hasPrefix("a=candidate:") && line != "a=end-of-candidates" {
+            if line.hasPrefix("m=") { close(); section += 1 }
+            result.append(String(line))
+        }
+        close()
+        return result.joined(separator: "\r\n") + "\r\n"
     }
 
     // MARK: What was tried, for the report

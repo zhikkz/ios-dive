@@ -50,7 +50,7 @@ These settings come from each app’s documentation or from other on-device tool
 
 Signing in only needs web requests. The screen and your voice take another way: in [OpenAI’s own example](https://github.com/openai/openai-openapi), UDP port 3478 or TCP port 443. Many VPN apps pass on UDP only when they are told to. This shows as [MD-73](#md-73).
 
-iOS Dive first sends the call through your VPN, and through the proxy your VPN app sets, if there is one. After 7 seconds without an answer it tries every network. If neither works:
+iOS Dive first sends the call through your VPN. If that doesn’t work at once, it adds the proxy your VPN app sets, if there is one. After 7 seconds without an answer it tries every network. If neither works:
 
 1. **Turn on UDP.** In Shadowrocket: Settings → UDP → 启用转发 (forwarding), and UDP转发 behind the ⓘ next to your subscription or server ([community manual](https://github.com/LOWERTOP/Shadowrocket)). The server has to support it too.
 2. **Send everything through that server.** In Shadowrocket: 全局路由 (Global Routing) → 代理 (Proxy). With 配置 (Config), rules decide. A call goes to an address without a name, so a rule for openai.com doesn’t catch it, and it may go out directly.

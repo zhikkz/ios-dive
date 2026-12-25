@@ -62,7 +62,7 @@ iOS 同一时间只能运行一个 VPN。通常，iOS Dive Local 会取代你的
 
 登录只用到网页请求。屏幕和你的声音走的是另一条路：在 [OpenAI 自己的示例](https://github.com/openai/openai-openapi)里是 UDP 3478 端口或 TCP 443 端口。很多 VPN App 要另外打开开关才会转发 UDP。这时会显示 [MD-73](#md-73)。
 
-iOS Dive 会先让通话走你的 VPN；如果 VPN App 设置了代理，也会走那个代理。7 秒没有回应，就改为尝试所有网络。如果都不行：
+iOS Dive 会先让通话走你的 VPN；没有马上连上时，再加上 VPN App 设置的代理（如果有）。7 秒没有回应，就改为尝试所有网络。如果都不行：
 
 1. **打开 UDP。** Shadowrocket：“设置 → UDP → 启用转发”，再打开订阅或节点旁 ⓘ 里的“UDP转发”（[社区手册](https://github.com/LOWERTOP/Shadowrocket)）。节点本身也要支持 UDP。
 2. **让全部流量都走这个节点。** Shadowrocket：首页的“全局路由”选择“代理”。选择“配置”时由规则决定。通话连接的是一个没有域名的地址，所以 openai.com 之类的域名规则管不到它，它可能会直接连出去。

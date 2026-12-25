@@ -35,6 +35,7 @@ import Glibc
     a=group:BUNDLE 0 1\r
     m=audio 9 UDP/TLS/RTP/SAVPF 111\r
     c=IN IP4 0.0.0.0\r
+    a=mid:0\r
     a=candidate:993865896 1 udp 2130706431 203.0.113.9 3478 typ host ufrag kZ2q\r
     a=candidate:1432411780 1 tcp 1671430143 203.0.113.9 443 typ host tcptype passive ufrag kZ2q\r
     a=end-of-candidates\r
@@ -62,17 +63,24 @@ import Glibc
         """
         precondition(CallWay.addresses(in: offer) == ["198.18.0.1", "127.0.0.1"])
 
-        let added = CallWay.answer(answer, relay: 50100, at: ["198.18.0.1", "127.0.0.1"], alone: false)!
-        for line in answer.components(separatedBy: "\r\n") where !line.isEmpty { precondition(added.contains(line + "\r\n")) }
-        func ours(_ sdp: String) -> [String] { sdp.components(separatedBy: "\r\n").filter { $0.contains(" 50100 ") } }
-        precondition(ours(added).count == 4) // Two addresses in each of two parts.
-        precondition(ours(added).allSatisfy { $0.contains(" typ host tcptype passive ufrag kZ2q") && $0.contains(" tcp 16714") })
-        // After OpenAI's own address, so the relay is only used where that fails.
-        precondition(added.range(of: " 443 ")!.lowerBound < added.range(of: " 50100 ")!.lowerBound)
-        let alone = CallWay.answer(answer, relay: 50100, at: ["127.0.0.1"], alone: true)!
-        precondition(!alone.contains("203.0.113.9") && ours(alone).count == 2 && alone.contains("a=end-of-candidates\r\n") && alone.hasSuffix("a=mid:1\r\n"))
-        precondition(CallWay.answer(answer, relay: 50100, at: [], alone: true) == nil)
-        precondition(CallWay.answer("v=0\r\na=candidate:1 1 udp 1 203.0.113.9 3478 typ host\r\n", relay: 50100, at: ["127.0.0.1"], alone: true) == nil)
+        let spots = CallWay.spots(in: answer, relay: 50100, at: ["198.18.0.1", "127.0.0.1"])
+        precondition(spots.map(\.section) == [0, 0, 1, 1] && spots.map(\.mid) == ["0", "0", "1", "1"], "\(spots)") // Two addresses in each of two parts.
+        precondition(spots.allSatisfy { $0.line.hasPrefix("candidate:7") && $0.line.contains(" 50100 typ host tcptype passive ufrag kZ2q") && $0.line.contains(" tcp 16714") })
+        // The dearest there is, so WebRTC leaves it for any other that works.
+        precondition(spots.allSatisfy { $0.line.hasSuffix(" network-cost 999") })
+        let alone = CallWay.answer(answer, only: spots)
+        precondition(!alone.contains("203.0.113.9") && !alone.contains("end-of-candidates") && alone.hasSuffix("\r\n"))
+        // Each in its own part, and the rest as it was.
+        let parts = alone.components(separatedBy: "m=")
+        precondition(parts.count == 3 && !parts[0].contains(" 50100 ") && parts.dropFirst().allSatisfy { $0.components(separatedBy: "\r\na=candidate:").count == 3 }, alone)
+        for line in answer.components(separatedBy: "\r\n") where !line.isEmpty && !line.contains("candidate") { precondition(alone.contains(line + "\r\n"), line) }
+        precondition(CallWay.spots(in: answer, relay: 50100, at: []).isEmpty)
+        precondition(CallWay.spots(in: "v=0\r\nm=audio 9 x 0\r\na=candidate:1 1 udp 1 203.0.113.9 3478 typ host\r\n", relay: 50100, at: ["127.0.0.1"]).isEmpty)
+        let least = CallWay.spots(in: "m=audio 9 x 0\r\na=candidate:1 1 tcp 5 203.0.113.9 443 typ host tcptype passive\r\n", relay: 50100, at: ["127.0.0.1"])
+        precondition(least.count == 1 && least[0].mid == nil && least[0].line.contains(" tcp 1 127.0.0.1 "))
+        for (host, here) in [("127.0.0.1", true), ("localhost", true), ("::1", true), ("192.168.1.5", false), ("proxy.example", false)] {
+            precondition(CallWay.Door(host: host, port: 1).here == here, host)
+        }
     }
 
     static func notes() {

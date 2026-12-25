@@ -16,9 +16,9 @@ import WebRTC
         }
         func close() { channel.close(); peer.close() }
     }
-    static func end(_ options: RTCPeerConnectionFactoryOptions? = nil) -> End {
+    static func end(_ options: RTCPeerConnectionFactoryOptions) -> End {
         // As in PhoneSession: one factory, and other networks for the next call.
-        factory.setOptions(options ?? CallWay.open.options(relayed: false))
+        factory.setOptions(options)
         let config = RTCConfiguration()
         config.sdpSemantics = .unifiedPlan
         let peer = factory.peerConnection(with: config, constraints: constraints, delegate: nil)!
@@ -31,25 +31,36 @@ import WebRTC
     /// `mute` stands for a VPN that lets nothing through by itself: the answer
     /// then names an address where nobody listens instead of the real one.
     static func call(_ way: CallWay, proxy: UInt16?, mute: Bool = false) async throws -> (open: Bool, note: String, addresses: [String]) {
-        let ours = end(way.options(relayed: proxy != nil)), theirs = end()
+        // The far end isn't inside the VPN of Link.sh.
+        let outside = CallWay.open.options(relayed: false)
+        outside.ignoreVPNNetworkAdapter = true
+        let ours = end(way.options(relayed: proxy != nil)), theirs = end(outside)
         defer { ours.close(); theirs.close() }
         try await ours.peer.setLocalDescription(ours.peer.offer(for: constraints))
         let offer = try await ours.gathered()
         try await theirs.peer.setRemoteDescription(RTCSessionDescription(type: .offer, sdp: offer.components(separatedBy: "\r\n").filter { !$0.hasPrefix("a=candidate") }.joined(separator: "\r\n")))
         try await theirs.peer.setLocalDescription(theirs.peer.answer(for: constraints))
         var answer = try await theirs.gathered()
+        // Like OpenAI's, which has no IPv6 address.
+        func host(_ line: String) -> String { line.hasPrefix("a=candidate:") ? String(line.split(separator: " ")[4]) : "" }
+        answer = answer.components(separatedBy: "\r\n").filter { !host($0).contains(":") }.joined(separator: "\r\n")
         guard let door = CallWay.door(in: answer) else { fatalError("No TCP address in the answer: \(CallWay.offered(in: answer))") }
         let addresses = CallWay.addresses(in: offer)
-        if mute { answer = answer.replacingOccurrences(of: " \(door.host) ", with: " 203.0.113.9 ") }
-        var relay: CallRelay?
+        if mute {
+            answer = answer.components(separatedBy: "\r\n").map { host($0).isEmpty ? $0 : $0.replacingOccurrences(of: " \(host($0)) ", with: " 203.0.113.9 ") }.joined(separator: "\r\n")
+        }
+        var relay: CallRelay?, spots = [CallWay.Spot]()
         defer { relay?.close() }
         if let proxy {
             relay = CallRelay(to: door, through: .init(host: "127.0.0.1", port: proxy))
-            answer = CallWay.answer(answer, relay: relay!.port, at: addresses, alone: way == .proxy)!
+            spots = CallWay.spots(in: answer, relay: relay!.port, at: addresses)
+            precondition(!spots.isEmpty)
+            if way == .proxy { answer = CallWay.answer(answer, only: spots); spots = [] }
         }
         try await ours.peer.setRemoteDescription(RTCSessionDescription(type: .answer, sdp: answer))
-        let end = Date.now.addingTimeInterval(8)
-        while ours.channel.readyState != .open, Date.now < end { try await Task.sleep(for: .milliseconds(25)) }
+        try await way.open(ours.channel, of: ours.peer, spots: spots, last: false)
+        // The first path that opens isn't always the one it stays on.
+        if ours.channel.readyState == .open { try await Task.sleep(for: .seconds(1)) }
         let note = await way.note(ours.peer, answer: answer, relay: relay)
         print(way.rawValue, "addresses", addresses.count, "·", note)
         return (ours.channel.readyState == .open, note, addresses)
@@ -64,6 +75,10 @@ import WebRTC
 
         let relayed = try await call(.proxy, proxy: proxy)
         precondition(relayed.open && relayed.note.contains("proxy tcp") && relayed.note.contains(" used") && relayed.note.hasSuffix("proxy connected"))
+
+        // Both work, so the call stays off the relay.
+        let direct = try await call(.open, proxy: proxy)
+        precondition(direct.open && direct.addresses.contains("127.0.0.1") && direct.note.contains(" used") && direct.note.hasSuffix("proxy unused"))
 
         let deaf = try await call(.open, proxy: nil, mute: true)
         precondition(!deaf.open && !deaf.note.contains(" used") && !deaf.note.contains("ice connected"))
