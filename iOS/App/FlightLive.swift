@@ -61,8 +61,9 @@ import AVFAudio
     private var connector:FlightConnector?
     private var ticket=UUID()
     private var driver:FlightDriver?
-    /// The one a call has just let go of, until it is really closed.
-    private var leaving:FlightDriver?
+    /// Not in use, but not closed yet either: one that is about to take over,
+    /// or one that was let go of. The route has to outlast them all.
+    private var others=[FlightDriver]()
     private var tunnel:RecoveryTunnel?
     private var capture:PhoneCapture?
     private var session:(any PhoneCall)?
@@ -883,20 +884,29 @@ import AVFAudio
     private func replaceDriver(_ id:UUID,old:FlightDriver) async ->FlightScene? {
         guard let tunnel,await tunnel.holds(),let data=try? PairStore.read() else {return nil}
         let replacement=FlightDriver(names:old.names)
+        others.append(replacement)
         let opened=await replacement.open(data,port:FlightPort.remembered() ?? FlightPort.usual)
         if opened.opening == .ready,old.pose?.folds == true {await replacement.readPose()}
         guard opened.opening == .ready,
               ticket==id,!Task.isCancelled,let front=await replacement.current(budget:2000),
               front.valid,ticket==id,phase == .live,driver===old,!Task.isCancelled else {
             // The call may be over by now, and then nobody reads on.
-            await replacement.close(handingOver:driver===old)
+            await letGo([replacement],handingOver:driver===old)
             return nil
         }
         retiredReads.merge(old.readFailures,uniquingKeysWith:+)
         driver=replacement
+        others.removeAll{$0===replacement}
+        others.append(old)
         Task {await replacement.prepare()}
-        await old.close(handingOver:true)
+        await letGo([old],handingOver:true)
         return front
+    }
+    private func letGo(_ all:[FlightDriver],handingOver:Bool=false) async {
+        await withTaskGroup(of:Void.self) { group in
+            for one in all {group.addTask {await one.close(handingOver:handingOver)}}
+        }
+        others.removeAll{one in all.contains{$0===one}}
     }
     /// Nobody has asked for anything lately. Until then the local route, which
     /// ends without its app, is told once a minute that the call goes on.
@@ -992,11 +1002,11 @@ import AVFAudio
     /// iOS is ending the app, for example because its owner swiped it away. No
     /// task runs any more, so let go of the phone right here.
     func ending(){
-        let last=driver ?? leaving
-        guard let last else {return}
-        driver=nil;leaving=nil;ticket=UUID()
+        let all=others+[driver].compactMap{$0}
+        guard !all.isEmpty else {return}
+        driver=nil;others=[];ticket=UUID()
         session?.close()
-        last.leave(within:2.5)
+        FlightDriver.leave(all,within:3.5)
     }
     private func finish(_ reason:FlightFault?,code:String){
         guard phase != .idle && phase != .stopping else {return}
@@ -1020,9 +1030,11 @@ import AVFAudio
         follow=nil
         status=next==nil ? "":L("Trying again…")
         ask=nil;desk.withdraw()
-        oldDriver?.stop()
+        others+=[oldDriver].compactMap{$0}
+        let last=others
+        last.forEach{$0.stop()}
         retiredReads.merge(oldDriver?.readFailures ?? [:],uniquingKeysWith:+)
-        driver=nil;tunnel=nil;capture=nil;connector=nil;leaving=oldDriver
+        driver=nil;tunnel=nil;capture=nil;connector=nil
         call?.cancel();monitor?.cancel();watchdog?.cancel()
         call=nil;monitor=nil;watchdog=nil
         audit(code)
@@ -1032,10 +1044,9 @@ import AVFAudio
         Task { @MainActor in
             // Side by side, so a screen that is slow to stop doesn't keep iOS
             // Dive's hands on the phone.
-            async let hands:Void? = oldDriver?.close()
+            async let hands:Void=letGo(last)
             await screen?.stop()
-            _=await hands
-            if leaving===oldDriver {leaving=nil}
+            await hands
             let off=await route?.close() ?? true
             await PhoneSpeech.rest()
             path?.mark(off ? "closed":"vpn-check")

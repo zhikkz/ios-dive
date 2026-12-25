@@ -325,7 +325,7 @@ extension FlightFault {
         .cellular, .notFound, .occupied, .pairingRejected, .identity, .verification, .tunnel, .services, .locked, .internalProblem,
         .developerMode, .supportWiFi, .download, .storage, .integrity, .request, .apple, .denied, .install, .settling, .existing, .inventory, .paused,
         .foreground, .panelOpen, .networkChange, .home, .setupTimeout, .restoreCellular,
-        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .service("Unavailable.", through: true), .unreached(through: true), .account("Expired."),
+        .session("Ended."), .microphone, .noMedia, .service("Unavailable."), .account("Expired."),
         .refused(ServiceTrouble([:])), .refused(ServiceTrouble([:], status: 403)),
         .silent("192.168.1.20", near: true), .declined(by: "192.168.1.20", status: 404, words: ""), .deaf]
 }

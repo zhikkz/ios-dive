@@ -110,7 +110,7 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         Task.detached { _ = await last.current() }
         try? await Task.sleep(for: .milliseconds(60))
         var began = ProcessInfo.processInfo.systemUptime
-        await MainActor.run { last.leave(within: 2) }
+        await MainActor.run { FlightDriver.leave([last], within: 2) }
         precondition(log.take() == ["accessibility off 4", "link 4 closed"])
         precondition(ProcessInfo.processInfo.systemUptime - began < 1)
         driver = await opened()
@@ -119,7 +119,7 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         Task.detached { _ = await stuck.current() }
         try? await Task.sleep(for: .milliseconds(60))
         began = ProcessInfo.processInfo.systemUptime
-        await MainActor.run { stuck.leave(within: 0.3) }
+        await MainActor.run { FlightDriver.leave([stuck], within: 0.3) }
         precondition((0.25..<1).contains(ProcessInfo.processInfo.systemUptime - began) && log.take().isEmpty)
         slow = 0
         await stuck.close()
@@ -189,7 +189,33 @@ enum PhoneSpeech { static func rest() async { log.add("speech rests") } }
         await idle(one)
         let said = log.take()
         precondition(said.contains("accessibility off \(now)") && said.contains("accessibility off \(now + 2)") && !said.contains("reader closed"), "\(said)")
+        // The route stays until both connections are gone.
+        precondition(Array(said.suffix(2)) == ["route off", "speech rests"] && said.contains("link \(now + 2) closed"), "\(said)")
+
+        // The app is swiped away while another connection is about to take over.
+        (one, driver) = await live()
+        let first = links, dying = one, held = driver
+        async let late = dying.replace(held)
+        try? await Task.sleep(for: .milliseconds(80))
+        one.ending()
+        let gone = log.take()
+        precondition(gone.contains("accessibility off \(first)") && gone.contains("accessibility off \(first + 1)") && gone.contains("link \(first + 1) closed"), "\(gone)")
+        let taken = await late
+        precondition(!taken)
+        _ = log.take()
+        // Or one that was replaced is slow to close when the call ends.
+        slow = 0
         front = #"{"ok":true,"pid":77}"#
+        (one, driver) = await live()
+        slow = 250
+        let past = driver
+        Task.detached { _ = await past.current() }
+        let swapped = await one.begin(past)
+        precondition(swapped)
+        one.stop()
+        await idle(one)
+        let order = log.take()
+        precondition(Array(order.suffix(2)) == ["route off", "speech rests"] && order.filter { $0.hasPrefix("link ") }.count == 2, "\(order)")
         slow = 0
     }
 }

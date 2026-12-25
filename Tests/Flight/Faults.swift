@@ -78,7 +78,12 @@ import Foundation
         let all=FlightFault.all
         check(Set(all.map(\.code)).count==all.count,"codes are unique")
         check(Set(all.map(\.title)).count>=all.count-1,"titles tell failures apart")
-        for fault in all {
+        // The same code says something else to someone whose own VPN stays on.
+        let blocked=FlightFault.unreached(through:true), offline=FlightFault.service("Unavailable.",through:true)
+        check(blocked.code==73 && offline.code==73 && FlightFault.unreached(through:false).code==73,"one code for no connection")
+        check(blocked.steps.contains{$0.contains("UDP")} && !(blocked.steps+offline.steps).contains{$0.contains("replaced")},"their own VPN wasn't replaced")
+        check(FlightFault.unreached(through:false).steps==FlightFault.service("").steps,"without a VPN nothing changes")
+        for fault in all+[blocked,offline] {
             check((10...79).contains(fault.code),"code range")
             check(!fault.title.isEmpty && fault.title.count<=38,"\(fault.label) title fits: \(fault.title.count)")
             check(!fault.message.isEmpty && fault.message.count<=190,"\(fault.label) message length \(fault.message.count)")

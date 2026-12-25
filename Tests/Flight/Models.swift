@@ -237,7 +237,11 @@ import Foundation
         ears.close()
 
         // Somebody who never pauses is cut off somewhere. The server would miss the first words of what follows.
-        (phone, ears, server) = await scene { _ in "只听到后半句的天气" }
+        (phone, ears, server) = await scene { turn in
+            // Slower than what follows, or its answer would already be in.
+            if turn == 1 { try await Task.sleep(for: .milliseconds(250)) }
+            return "只听到后半句的天气"
+        }
         phone.say("帮我看看北京的天气", final: true, more: true)
         phone.say("然后告诉")
         texts = [await next(ears), await next(ears)]

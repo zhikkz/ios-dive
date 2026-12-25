@@ -135,14 +135,17 @@ final class FlightDriver:@unchecked Sendable {
         await run(on:looks) { [self] in hangUp(telling:!handingOver)}
         await serial { [self] in link.close()}
     }
-    /// The same while iOS ends the app. It gives a few seconds and no other
-    /// thread to wait on.
-    func leave(within limit:Double) {
-        stop()
-        let done=DispatchSemaphore(value:0)
-        looks.async { [self] in
-            hangUp(telling:true)
-            labels.async { [self] in work.async { [self] in link.close();done.signal()}}
+    /// The same while iOS ends the app. That gives a few seconds, and nothing
+    /// can wait on the main thread any more, so this does.
+    static func leave(_ all:[FlightDriver],within limit:Double) {
+        let done=DispatchGroup()
+        for one in all {
+            one.stop()
+            done.enter()
+            one.looks.async {
+                one.hangUp(telling:true)
+                one.labels.async {one.work.async {one.link.close();done.leave()}}
+            }
         }
         _=done.wait(timeout:.now()+limit)
     }

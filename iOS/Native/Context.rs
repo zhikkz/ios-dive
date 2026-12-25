@@ -74,6 +74,12 @@ async fn quiet(state:&mut State,budget:Duration) {
         ax.finish(left()).await.ok()
     }).await;
 }
+/// The call is over, and nobody needs the answer. Wait a moment for it all the
+/// same: the channel it comes on is the quickest way to say goodbye.
+async fn over(stop:&Stop) {
+    while !stop.raised() {tokio::time::sleep(Duration::from_millis(40)).await}
+    tokio::time::sleep(Duration::from_millis(300)).await;
+}
 fn error(reason:&str)->*mut c_char {
     c_string(format!(r#"{{"ok":false,"reason":{}}}"#,quoted(reason)))
 }
@@ -90,8 +96,12 @@ unsafe fn fetch(ctx:*mut FlightContext,dev:*mut RRDevice,timeout_ms:u32)->*mut c
             state.way=Some(way(&device.link.lock().unwrap_or_else(|e|e.into_inner()),key)?);
         }
         let rem=budget.checked_sub(start.elapsed()).ok_or("timeout")?;
+        let stop=Stop(state.way.as_ref().ok_or("ax-unavailable")?.stop.0);
         device.runtime.block_on(async {
-            tokio::time::timeout(rem,read(&mut state,rem)).await.map_err(|_|"timeout")?.map_err(str::to_owned)
+            tokio::select! {
+                answer=tokio::time::timeout(rem,read(&mut state,rem))=>answer.map_err(|_|"timeout")?.map_err(str::to_owned),
+                ()=over(&stop)=>Err("stopped".into()),
+            }
         })
     });
     match answer {Ok(s)=>c_string(s),Err(reason)=>error(&reason)}
