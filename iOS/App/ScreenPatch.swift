@@ -30,13 +30,23 @@ enum ScreenPatch {
     /// The screen in 48 by 96 grays, without the status bar.
     static func outline(_ image: CGImage) -> [UInt8] {
         let top = image.height * 7 / 100
-        guard let part = image.cropping(to: CGRect(x: 0, y: top, width: image.width, height: image.height - top)) else { return [] }
-        var values = [UInt8](repeating: 0, count: 48 * 96)
+        return grays(image, CGRect(x: 0, y: top, width: image.width, height: image.height - top), 48, 96)
+    }
+    /// The middle of the bar under the clock, where most apps say which page this
+    /// is and a chat says with whom. Far finer than the outline, 96 by 24 grays.
+    static func title(_ image: CGImage) -> [UInt8] {
+        let w = Double(image.width), h = Double(image.height)
+        // The bar starts higher on a screen without a notch, or on its side.
+        return grays(image, CGRect(x: w * 0.2, y: h * (h < w * 2 ? 0.03 : 0.065), width: w * 0.6, height: h * 0.075).integral, 96, 24)
+    }
+    private static func grays(_ image: CGImage, _ box: CGRect, _ wide: Int, _ tall: Int) -> [UInt8] {
+        guard let part = image.cropping(to: box) else { return [] }
+        var values = [UInt8](repeating: 0, count: wide * tall)
         let drawn = values.withUnsafeMutableBytes { bytes -> Bool in
-            guard let context = CGContext(data: bytes.baseAddress, width: 48, height: 96, bitsPerComponent: 8, bytesPerRow: 48,
+            guard let context = CGContext(data: bytes.baseAddress, width: wide, height: tall, bitsPerComponent: 8, bytesPerRow: wide,
                                           space: CGColorSpaceCreateDeviceGray(), bitmapInfo: 0) else { return false }
             context.interpolationQuality = .low
-            context.draw(part, in: CGRect(x: 0, y: 0, width: 48, height: 96))
+            context.draw(part, in: CGRect(x: 0, y: 0, width: wide, height: tall))
             return true
         }
         return drawn ? values : []

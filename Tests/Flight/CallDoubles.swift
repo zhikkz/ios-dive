@@ -11,6 +11,7 @@ final class CGImage: @unchecked Sendable {
 enum ScreenFrame { static func hasContrast(_ image: CGImage) -> Bool { true } }
 enum ScreenPatch {
     static func outline(_ image: CGImage) -> [UInt8] { image.cells }
+    static func title(_ image: CGImage) -> [UInt8] { Array(image.cells.prefix(48 * 8)) }
     static func differs(_ old: [UInt8], _ new: [UInt8]) -> Bool { old.count != new.count || zip(old, new).count { abs(Int($0) - Int($1)) > 10 } >= 3 }
     static func change(_ old: CGImage, _ new: CGImage, x: Double, y: Double) -> Double? { old.cells == new.cells ? 0 : 90 }
     static func photo(_ image: CGImage, tall: Int = 1024, quality: Double = 0.75, cross: CGPoint? = nil) -> (data: Data, width: Int, height: Int)? {

@@ -26,8 +26,8 @@ import Foundation
     /// The newest picture, by the number an agent knows it by. Starts anywhere,
     /// so that a number from an earlier session is most likely wrong.
     private var picture = Int.random(in: 100...899)
-    /// Typing was just turned down because the page had changed.
-    private var restless = false
+    /// When typing was last turned down because the page had changed, and how often in a row.
+    private var restless: (view: UInt64, at: Double, times: Int)?
     /// The last step and what came of it, in case the server never heard.
     private var last: (id: String, result: [String: Any])?
     /// Steps begun since the app started. None of them is done again, whatever a server says.
@@ -120,6 +120,8 @@ import Foundation
         link = nil
     }
 
+    override func forget() { super.forget(); restless = nil }
+
     // MARK: From FlightLive
 
     func arm() {}
@@ -197,6 +199,8 @@ import Foundation
             let move = PhoneMove.read(step.tool, step.arguments, size: shown?.size ?? (1000, 1000))
             if case .refused(let why) = move { return result(false, why) }
             if case .tap(let x, let y) = move { spot = CGPoint(x: x, y: y) }
+            // What it was chosen on is compared with the screen as it is after a repair.
+            _ = await mended()
             if let why = await blind(move, step.tool, picture: body["picture"].flatMap { Int("\($0)") }) {
                 counters["moved", default: 0] += 1
                 done = (false, why)
@@ -210,6 +214,8 @@ import Foundation
         } else if now - restAt < 0.2 { await settle(since: restAt - 0.001, least: 0, most: 0.8, rest: 0.2) }
         // The owner may have opened this app or locked the phone in the meantime.
         guard await awake(), let look = await look(after: done.ok && moved > 0 ? moved : nil, tap: spot, pixels: true) else {
+            // The picture it was chosen on is used up all the same.
+            if moved > 0 { forget() }
             return result(done.ok, (done.ok ? "Done." : done.note) + " There is no picture: the screen is dark or hidden. Call screenshot in a moment.")
         }
         picture += 1
@@ -219,26 +225,25 @@ import Foundation
     /// phone, or send several steps at once. Whatever depends on the screen has to
     /// name the picture it was chosen on, and that has to be what is there now.
     private func blind(_ move: PhoneMove, _ tool: String, picture chosen: Int?) async -> String? {
-        let again = restless
-        restless = false
         var gestures = [Gesture]()
         if case .gestures(let all) = move { gestures = all }
         if !gestures.isEmpty, gestures.allSatisfy(\.navigation) { return nil }
-        guard let shown, let current = capture?.latestFrame else { return "Nothing was done. Look at the screen first." }
+        guard let shown, capture?.latestFrame != nil else { return "Nothing was done. Look at the screen first." }
         guard let chosen else { return "Nothing was done. Say in picture which picture you chose this on, by its number." }
         guard chosen == picture else { return "Nothing was done, because this was chosen on an older picture. Look at the new screen." }
         if shown.view != view { return Self.elsewhere }
         // A tap is checked where it lands.
         if tool == "drag", case .drag(let x, let y, _, _, _)? = gestures.first { return outdated(x, y, first: true) }
-        guard gestures.contains(where: \.types), !again else { return nil }
+        guard gestures.contains(where: \.types) else { return nil }
         // Text goes wherever the cursor is, so it needs the page it was meant for.
-        // A page that never rests can't hold it up twice.
-        let film = films.cells, before = shown.image
-        let share = await Task.detached(priority: .userInitiated) { ScreenSigns.share(ScreenPatch.outline(before), ScreenPatch.outline(current), besides: film) }.value
+        let change = await turned(from: shown.image)
         if shown.view != view { return Self.elsewhere }
-        guard share > 0.15 else { return nil }
-        restless = true
-        return "The page changed in the meantime, so nothing was typed. Look at the new screen."
+        // A page that never rests holds it up once, and one with another title twice.
+        let times = restless.flatMap { $0.view == view && now - $0.at < 90 ? $0.times : nil } ?? 0
+        restless = nil
+        guard change.title ? times < 2 : change.page && times < 1 else { return nil }
+        restless = (view, now, times + 1)
+        return "Nothing was typed. " + Self.turned
     }
     /// Only while another app is in front and everything the session needs is there.
     private func awake() async -> Bool {

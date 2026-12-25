@@ -116,9 +116,11 @@ import Foundation
     /// How much of a step reached the phone, and why the rest didn't if that is known.
     struct Delivery { var count = 0, ok = true, why: String? }
     static let elsewhere = "Another app or page came to the front. Look at the new screen."
+    static let turned = "The page changed in the meantime. Look at the new screen."
     private static func partly(_ gestures: [Gesture], _ count: Int) -> String {
         let done = gestures.prefix(count)
-        let typed = done.reduce(0) { if case .text(let words) = $1 { return $0 + words.count } else { return $0 } }
+        // Each line break of a text is a Return of its own.
+        let typed = done.reduce(0) { if case .text(let words) = $1 { return $0 + words.count } else { return $0 + ($1 == .enter ? 1 : 0) } }
         if typed > 0 { return count == gestures.count - 1 && gestures.last == .enter ? "The text was typed, but Return wasn't pressed. " : "Only the first \(typed) characters were typed. " }
         return done.contains(.erase) ? "Only \(count) characters were deleted. " : ""
     }
@@ -130,12 +132,15 @@ import Foundation
         func stop(_ why: String? = nil) -> Delivery { Delivery(count: sent.count, ok: false, why: why) }
         for gesture in gestures {
             if !gesture.navigation {
-                // Nothing was sent yet, so waiting for a repair is safe.
-                let limit = now + 6
-                var waited = false
-                while alive, clear?() == false, now < limit, !Task.isCancelled { waited = true; try? await Task.sleep(for: .milliseconds(60)) }
+                let before = capture?.latestFrame
+                if await mended() {
+                    if let spot = gesture.spot, let why = outdated(spot.x, spot.y, first: true) { return stop(why) }
+                    if gesture.types, let before {
+                        let change = await turned(from: before)
+                        if view == start, change.page || change.title { return stop(Self.turned) }
+                    }
+                }
                 guard view == start else { return stop(Self.elsewhere) }
-                if waited, let spot = gesture.spot, let why = outdated(spot.x, spot.y, first: true) { return stop(why) }
             }
             each(now)
             guard gesture.valid, alive, !Task.isCancelled, let perform else { return stop() }
@@ -154,6 +159,24 @@ import Foundation
         return sent
     }
 
+    /// While the controls are being repaired nothing was sent yet, so waiting is safe.
+    /// True if it took a moment, in which the owner may have gone on using the phone.
+    func mended() async -> Bool {
+        let limit = now + 6
+        var waited = false
+        while alive, clear?() == false, now < limit, !Task.isCancelled { waited = true; try? await Task.sleep(for: .milliseconds(60)) }
+        return waited
+    }
+    /// Whether the screen shows another page than `old`: as a whole, and by its title.
+    /// Two short chats look much the same, except for the name at the top.
+    func turned(from old: CGImage) async -> (page: Bool, title: Bool) {
+        guard let current = capture?.latestFrame else { return (true, true) }
+        let film = films.cells, moving = films.overTitle
+        return await Task.detached(priority: .userInitiated) {
+            (ScreenSigns.share(ScreenPatch.outline(old), ScreenPatch.outline(current), besides: film) > 0.03,
+             !moving && ScreenSigns.renamed(ScreenPatch.title(old), ScreenPatch.title(current)))
+        }.value
+    }
     /// A tap was chosen on one picture. If that part of the screen looks
     /// different now, the tap would land on something else.
     func outdated(_ x: Double, _ y: Double, first: Bool) -> String? {

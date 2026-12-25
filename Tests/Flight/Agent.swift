@@ -67,9 +67,18 @@ import Foundation
         do { _ = try await AgentLink.open(server, key: Data(repeating: 1, count: 32), send: send); preconditionFailure() } catch { precondition(error as? AgentFault == .stranger) }
 
         let capture = PhoneCapture(), camera = Task { @MainActor in while !Task.isCancelled { capture.lastFrameAt = LinkBox.clock; try? await Task.sleep(for: .milliseconds(15)) } }
-        func screen(_ seed: Int) -> CGImage { CGImage((0..<48 * 96).map { UInt8(($0 / 48 + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5) }) }
-        var page = 1, app: UInt64 = 0, front = true, mended = true, ask: OwnerAsk?
-        capture.latestFrame = screen(page)
+        /// Rows of light and dark, with a name of its own in the title and a few new lines in the middle.
+        func screen(_ page: Int, _ top: Int, _ name: Int = 0, _ lines: Int = 0) -> CGImage {
+            CGImage((0..<48 * 96).map { index in
+                let row = index / 48, seed = row < 8 ? top : page
+                if name > 0, (2..<4).contains(row), (20..<26).contains(index % 48) { return UInt8(90 + name % 4 * 40) }
+                if (40..<46).contains(row), lines % 2 == 1 { return 130 }
+                return UInt8((row + seed * 7) % 9 < 4 ? 200 : 60 + seed % 5)
+            })
+        }
+        var page = 1, title = 1, name = 0, lines = 0, app: UInt64 = 0, front = true, mended = true, ask: OwnerAsk?
+        func show() { capture.latestFrame = screen(page, title, name, lines) }
+        show()
         func dial() -> AgentCall {
             let call = AgentCall(server: server, key: key, send: send) { server = $0; say("kept", $0.allowed.values.map { "\($0.name) \($0.acts)" }.sorted().joined(separator: ", ")) }
             call.patience = (answer: 1, line: 2)
@@ -78,8 +87,8 @@ import Foundation
             call.perform = { gesture in
                 say("gesture", "\(gesture)")
                 try? await Task.sleep(for: .milliseconds(30))
-                page += 1
-                capture.latestFrame = screen(page)
+                page += 1; title = page; name = 0; lines = 0
+                show()
                 return true
             }
             call.changeView(app, after: 0)
@@ -99,7 +108,12 @@ import Foundation
             case "yes": if let ask { call.answer(ask.id, true) }
             case "no": if let ask { call.answer(ask.id, false) }
             case "write": precondition(call.say(String(word.dropFirst(6))))
-            case "page": page += 1; capture.latestFrame = screen(page)
+            // Another page. A new message that moves the list. Someone else's name on top of
+            // the same list. A few lines more.
+            case "page": page += 1; title = page; show()
+            case "news": page += 1; show()
+            case "name": name += 1; show()
+            case "lines": lines += 1; show()
             case "app": app += 1; call.changeView(app, after: 0)
             case "broken": mended = false
             // Taps work again, with the same app in front.

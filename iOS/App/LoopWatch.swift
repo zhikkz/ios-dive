@@ -1,12 +1,19 @@
 import Foundation
 
-/// Compares outlines of the screen, as `ScreenPatch.outline` makes them.
+/// Compares outlines and titles of the screen, as `ScreenPatch` makes them.
 enum ScreenSigns {
     /// How much of the screen changed, from 0 to 1.
     static func share(_ old: [UInt8], _ new: [UInt8], besides film: [Bool] = []) -> Double {
         guard !old.isEmpty, old.count == new.count else { return 1 }
         let noted = film.count == new.count
         return Double(new.indices.count { abs(Int(old[$0]) - Int(new[$0])) > 10 && !(noted && film[$0]) }) / Double(old.count)
+    }
+    /// Another title. A name takes several columns, a blinking cursor at most two.
+    static func renamed(_ old: [UInt8], _ new: [UInt8], wide: Int = 96) -> Bool {
+        guard old.count == new.count else { return true }
+        var columns = Set<Int>()
+        for index in new.indices where abs(Int(old[index]) - Int(new[index])) > 10 { columns.insert(index % wide) }
+        return columns.count >= 3
     }
     /// The system asks something: it darkens the whole screen behind its
     /// question. A page that only shows something else has brighter parts too.
@@ -40,6 +47,11 @@ struct FilmWatch {
         // Another page. What moves there has to be found out again.
         if rest * 2 > new.count { forget(new.count) }
         return rest >= 3
+    }
+    /// Whether something moves by itself where a page has its title.
+    var overTitle: Bool {
+        guard cells.count >= Self.wide * 8 else { return false }
+        return (0..<8 * Self.wide).count { cells[$0] && (10..<38).contains($0 % Self.wide) } >= 28
     }
     /// The same rule as `ScreenPatch.differs`, without what moves by itself now
     /// or did when `film` was noted.

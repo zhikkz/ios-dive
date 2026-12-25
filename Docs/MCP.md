@@ -77,6 +77,7 @@ Tap **Open for agents** on the iPhone and choose **Share Entire Screen**. Once t
 - The iPhone asks you before a new agent does anything. Until you allow it, it sees nothing and can do nothing. After a no, or three questions without an answer, it doesn’t ask again in that session.
 - An agent can ask you something or send a message. Its name stands in front of whatever it says. What you write in the app reaches the agent at work with the result of its next step.
 - Every picture has a number. For each tap, scroll or text the agent names the one it was looking at, and only the newest counts. Otherwise nothing is done and it gets the new screen. So steps it sends all at once, or after you went to another app or page, don’t land in the wrong place.
+- Text needs the same page as well: if the screen or the name at its top changed since that picture, nothing is typed. On a page that never rests this holds a text up once or twice, then it goes through. Don’t open another chat of the same app while a long text is being typed, because only another app stops that.
 - If you switch to another app while it types a long text, it stops at once and hears how much was typed.
 - When you say no, or nothing, the steps it sent along with the question aren’t done either. When you press stop on the agent’s side, steps that haven’t begun are canceled. One the iPhone is already doing may still finish.
 - End it at any time: stop sharing the screen, or go back to the app and tap the stop button. While iOS Dive is open, nothing is done and no picture is sent.

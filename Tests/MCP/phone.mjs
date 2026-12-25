@@ -164,12 +164,13 @@ scene('the owner goes elsewhere in the middle', async () => {
   await one('screenshot');
   let before = count('gesture');
   const long = one('type_text', { text: Array.from({ length: 12 }, (_, line) => `line ${line}`).join('\n'), submit: true });
-  await heard('gesture');
-  await heard('gesture');
+  while (count('gesture') < before + 4) await pause(5);
   await owner('app');
   const cut = await long, done = count('gesture') - before;
   assert(!cut.ok && done < 12, `${done} of 13 arrived`);
   assert.match(cut.text, /^Only the first \d+ characters were typed\. Another app/);
+  const arrived = events.filter(event => event.kind === 'gesture').slice(before, before + done).map(({ words }) => words === 'enter' ? '\n' : words.slice(6, -2)).join('');
+  assert.equal(Number(/\d+/.exec(cut.text)[0]), arrived.length, 'line breaks count too');
   // While the controls are being repaired a step waits. It still counts if all is as it was.
   before = count('gesture');
   await owner('broken');
@@ -187,15 +188,84 @@ scene('the owner goes elsewhere in the middle', async () => {
     assert.match((await waits).text, why, change);
   }
   assert.equal(count('gesture'), before + 1);
-  // Another page of the same app. Text would go to whoever is on it now.
-  await pause(1900);
+});
+scene('text is only for the page it was meant for', async () => {
+  const text = { text: 'for Anna', submit: true };
+  /// A calm page, and a text that arrived, so nothing is excused any more.
+  const rest = async () => {
+    await one('screenshot');
+    assert((await one('type_text', { text: '.' })).ok);
+    await pause(1900);
+    await one('screenshot');
+  };
+  /// The page changes, then the agent types. Text and Return arrive, or nothing does.
+  const typed = async (change, tool = 'type_text', args = text) => {
+    await owner(change);
+    const before = count('gesture'), reply = await one(tool, args), sent = count('gesture') - before;
+    assert.equal(sent > 0, reply.ok, reply.text);
+    if (!reply.ok) assert.match(reply.text, /^Nothing was typed\. The page changed.*This is picture/);
+    return reply.ok;
+  };
+  // Another chat of the same app, even if only the name at the top tells.
+  for (const change of ['page', 'name', 'lines']) { await rest(); assert(!await typed(change), change); }
+  await rest();
+  assert(!await typed('name', 'press', { button: 'return' }), 'nor is a draft of the owner sent');
+  // Back and forth. The first no doesn't let the second one through.
+  await rest();
+  assert(!await typed('name'));
   await one('screenshot');
-  before = count('gesture');
+  assert(!await typed('name'));
+  // A busy group chat holds it up once, also if the agent taps the field again first.
+  await rest();
+  assert(!await typed('news'));
+  await owner('news');
+  await one('tap', { x: 500, y: 600 });
+  assert(await typed('news'), 'a page that never rests');
+  await rest();
+  assert(!await typed('news'), 'and that excuse is for one text only');
+  // A title that never rests, such as a search field with changing proposals.
+  await rest();
+  assert.deepEqual([await typed('page'), await typed('page'), await typed('page')], [false, false, true]);
+  // An excuse from before the owner said no, or went to another app, is gone.
+  for (const between of ['no', 'app']) {
+    await rest();
+    assert(!await typed('news'));
+    if (between === 'app') await owner('app');
+    else { const question = one('ask_owner', { question: 'Send it?' }); await heard('ask', 'Send it?'); await owner('no'); await question; }
+    await one('screenshot');
+    assert(!await typed('news'), between);
+  }
+  // The owner goes to another page while the controls are being repaired.
+  for (const [name, args] of [['type_text', text], ['drag', { from_x: 500, from_y: 700, to_x: 500, to_y: 300 }]]) {
+    await rest();
+    const before = count('gesture');
+    await owner('broken');
+    const waits = one(name, args);
+    await pause(150);
+    await owner('page');
+    await owner('mended');
+    assert.match((await waits).text, /changed/, name);
+    assert.equal(count('gesture'), before, name);
+  }
+  // In the middle of a text as well.
+  await rest();
+  const long = one('type_text', { text: Array.from({ length: 12 }, (_, line) => `line ${line}`).join('\n') });
+  await heard('gesture', 'line 1');
+  await owner('broken');
+  await pause(150);
   await owner('page');
-  assert.match((await one('type_text', { text: 'for Anna', submit: true })).text, /page changed/);
-  assert.equal(count('gesture'), before);
-  await owner('page');
-  assert((await one('type_text', { text: 'for Anna' })).ok, 'a page that never rests doesn’t hold it up twice');
+  await owner('mended');
+  assert.match((await long).text, /^Only the first \d+ characters were typed\. The page changed/);
+});
+scene('a step without a picture after it', async () => {
+  await one('screenshot');
+  const before = count('gesture'), twice = { button: 'back', picture: one.newest }, first = one('press', twice);
+  await heard('gesture');
+  await owner('away');
+  assert.match((await first).text, /There is no picture/);
+  await owner('back');
+  assert.match((await one('press', twice)).text, /Look at the screen first/, 'its picture is used up all the same');
+  assert.equal(count('gesture'), before + 1);
 });
 scene('questions and messages', async () => {
   const yes = one('ask_owner', { question: 'Buy two tickets?' });
